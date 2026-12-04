@@ -68,8 +68,8 @@ export class MiniAppManagementService {
                 },
             }),
             this.prisma.businessConnection.findFirst({
-                where: { businessAccountId },
-                orderBy: { updatedAt: 'desc' },
+                where: { businessAccountId, enabled: true },
+                orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
                 select: { enabled: true, canReply: true, updatedAt: true },
             }),
             this.prisma.handoff.findMany({
@@ -705,8 +705,9 @@ export class MiniAppManagementService {
         requireBusiness(context, businessAccountId);
         const showDiagnostics = context.admin.role !== AdminRole.SUPPORT;
         const connections = await this.prisma.businessConnection.findMany({
-            where: { businessAccountId },
-            orderBy: { updatedAt: 'desc' },
+            where: { businessAccountId, enabled: true },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+            take: 1,
         });
         return connections.map((connection) => ({
             id: showDiagnostics ? connection.id : undefined,
