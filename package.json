@@ -8,6 +8,7 @@
     "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
   "scripts": {
+    "postinstall": "npm run prisma:generate",
     "dev": "concurrently -k -n api,mini-app -c blue,cyan \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "tsx watch src/main.ts",
     "dev:web": "vite --config web/vite.config.ts",
@@ -23,7 +24,7 @@
     "format:check": "prettier --check .",
     "test": "npm run build:web --silent && vitest run && npm run test:continuations",
     "test:coverage": "vitest run --coverage",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:seed": "node dist/cli/prisma-seed.js",
@@ -47,6 +48,7 @@
     "fastify": "5.11.0",
     "openai": "7.3.0",
     "pino": "10.3.1",
+    "prisma": "6.19.3",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-hook-form": "^7.62.0",
@@ -67,7 +69,6 @@
     "eslint": "10.0.2",
     "jsdom": "^26.1.0",
     "prettier": "3.9.6",
-    "prisma": "6.19.3",
     "tsx": "4.23.4",
     "typescript": "5.9.3",
     "typescript-eslint": "8.56.1",

@@ -1,7 +1,26 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { isInsideSystemLogger } from '../observability/types.js';
+const continuationFields = [
+    ['ExactAnswer', 'continuations'],
+    ['Conversation', 'pendingQuestion'],
+    ['ConversationJob', 'continuationDelivery'],
+];
 export function createPrismaClient(config, logger) {
+    const dmmf = Prisma.dmmf;
+    const models = dmmf?.datamodel.models ?? [];
+    const missingFields = continuationFields.filter(([model, field]) => !models.find((item) => item.name === model)?.fields.some((item) => item.name === field));
+    if (missingFields.length) {
+        throw new Error(`The generated Prisma Client is missing ${missingFields.map((field) => field.join('.')).join(', ')}. Run npm run prisma:generate from this release in the application's Node.js environment, then restart it.`);
+    }
+    let datasourceUrl = config?.databaseUrl;
+    if (config?.nodeEnv === 'production') {
+        const url = new URL(config.databaseUrl);
+        if (!url.searchParams.has('connection_limit'))
+            url.searchParams.set('connection_limit', '2');
+        datasourceUrl = url.toString();
+    }
     const prisma = new PrismaClient({
+        ...(datasourceUrl ? { datasourceUrl } : {}),
         log: [
             { emit: 'event', level: 'query' },
             { emit: 'event', level: 'info' },
