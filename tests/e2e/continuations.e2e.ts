@@ -28,6 +28,8 @@ const addressRequest = 'راستی آدرس شعبه‌تون کجاست؟';
 const address = 'آدرس شعبه خیابان بهار، پلاک ۱۷.';
 const clarify = 'لطفاً بگید کدوم روش رو ترجیح می‌دید.';
 const recover = 'هر وقت آماده بودید، شیوه شرکت در کلاس رو بگید.';
+const thanks = 'خیلی از راهنمایی شما ممنونم.';
+const thanksReply = 'خواهش می‌کنم.';
 const newStudent = 'فرم هنرجوی جدید را تکمیل کنید.';
 const firstMeanings = ['مشتری قبلاً هنرجوی مجموعه بوده است', 'اولین ثبت‌نام مشتری است'];
 const formatMeanings = ['حضور فیزیکی در محل آموزش', 'شرکت از راه دور'];
@@ -43,6 +45,7 @@ const sent: { chat: number; text: string }[] = [];
 const vectors = new Map<number, ExactVectorPoint>();
 const vocabulary: string[] = [];
 const decisions: { question: string; reply: string; options: { meaning: string }[] }[] = [];
+const supportRequests: string[][] = [];
 let failOnceOnText: string | undefined;
 let duringDecision: (() => Promise<void>) | undefined;
 let providerResult:
@@ -179,6 +182,7 @@ beforeAll(async () => {
       return point ? [{ ...point.payload, score: 1 }] : [];
     },
   );
+  vi.spyOn(QdrantVectorStore.prototype, 'search').mockResolvedValue([]);
   vi.spyOn(OpenAiQueryRewriterModel.prototype, 'rewrite').mockImplementation(
     async (input) => input.text,
   );
@@ -194,6 +198,41 @@ beforeAll(async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (_url: unknown, init: RequestInit) => {
+      if (typeof init.body === 'string' && String(_url).endsWith('/responses')) {
+        const body = JSON.parse(init.body) as { input: { role: string; content: string }[] };
+        const payload = JSON.parse(
+          body.input.find(({ role }) => role === 'user')?.content ?? '',
+        ) as {
+          CURRENT_MESSAGE_BATCH: { text: string }[];
+        };
+        const texts = payload.CURRENT_MESSAGE_BATCH.map(({ text }) => text);
+        supportRequests.push(texts);
+        const decision =
+          texts[0] === thanks
+            ? {
+                decision: 'SOCIAL_REPLY',
+                reason: 'Thanks',
+                answer: thanksReply,
+                supportingChunkIds: [],
+              }
+            : {
+                decision: 'HANDOFF',
+                reason: 'Missing business facts',
+                answer: null,
+                supportingChunkIds: [],
+              };
+        return Response.json({
+          object: 'response',
+          output: [
+            {
+              type: 'message',
+              content: [
+                { type: 'output_text', text: JSON.stringify({ ...decision, confidence: 1 }) },
+              ],
+            },
+          ],
+        });
+      }
       if (typeof init.body !== 'string' || !String(_url).endsWith('/decisions'))
         throw new Error('Unexpected provider request');
       const body = JSON.parse(init.body) as {
@@ -310,6 +349,104 @@ it('retains the question after a provider failure, malformed decision, unknown o
   await ordinaryAddress(104);
 });
 
+it('saves optional fallbacks with the answer and routes the same reply to ordinary support or handoff', async () => {
+  const question = 'مایلید فیلم کلاس را ببینید؟';
+  const trigger = 'فیلم کلاس موجوده؟';
+  const options = [{ meaning: 'مشتری مایل به دیدن فیلم است', targetId: onlineId }];
+  const literalRecovery = '  دوباره بفرمایید.\n\n***\n<b>متن ساده</b>  ';
+  const created = await manage('POST', '', {
+    name: 'فیلم کلاس',
+    content: question,
+    questions: [trigger],
+    continuations: { options, recovery: literalRecovery },
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const { id } = created.json<{ data: { id: string } }>().data;
+  const getConversation = (chat: number) =>
+    db.conversation.findFirstOrThrow({ where: { telegramChatId: BigInt(chat) } });
+
+  await turn(120, trigger, question);
+  providerResult = { kind: 'unrelated', option: null };
+  await turn(120, 'باشه مرسی', literalRecovery);
+  expect((await getConversation(120)).pendingQuestion).toMatchObject({ question });
+  providerResult = ambiguous;
+  const aiOffset = supportRequests.length;
+  const aiTurn = await turn(120, thanks, thanksReply);
+  expect(supportRequests.slice(aiOffset)).toEqual([[thanks]]);
+  expect((await getConversation(120)).pendingQuestion).toBeNull();
+  const afterReply = sent.length;
+  await webhook(aiTurn);
+  expect(await services.conversations.runBatch('worker')).toBe(0);
+  expect(sent).toHaveLength(afterReply);
+
+  const literalClarification = '  لطفاً روشن‌تر بگید.  ';
+  const edited = await manage('PATCH', `/${id}`, {
+    name: 'فیلم جلسه',
+    continuations: { options, clarification: literalClarification, recovery: ' \n\t' },
+  });
+  expect(edited.statusCode, edited.body).toBe(200);
+  expect(await db.exactAnswer.findUniqueOrThrow({ where: { id } })).toMatchObject({
+    name: 'فیلم جلسه',
+    continuations: { options, clarification: literalClarification, recovery: ' \n\t' },
+  });
+  await turn(121, trigger, question);
+  providerResult = ambiguous;
+  await turn(121, 'شاید', literalClarification);
+  providerResult = 'malformed';
+  await turn(121, thanks, thanksReply);
+  expect((await getConversation(121)).pendingQuestion).toBeNull();
+
+  const cleared = await manage('PATCH', `/${id}`, {
+    continuations: { options, clarification: '' },
+  });
+  expect(cleared.statusCode, cleared.body).toBe(200);
+  expect((await db.exactAnswer.findUniqueOrThrow({ where: { id } })).continuations).toEqual({
+    options,
+    clarification: '',
+  });
+  await turn(122, trigger, question);
+  providerResult = ambiguous;
+  const unsupported = 'هم فیلم رو می‌خوام هم وضعیت بازپرداخت من چیه؟';
+  const handoffOffset = supportRequests.length;
+  const handoffTurn = await turn(
+    122,
+    unsupported,
+    config.handoff.customerMessageEnabled ? config.handoff.customerMessage : null,
+  );
+  const conversation = await getConversation(122);
+  expect(conversation).toMatchObject({ mode: 'HUMAN', pendingQuestion: null });
+  expect(supportRequests.slice(handoffOffset)).toEqual([[unsupported]]);
+  const afterHandoff = sent.length;
+  await webhook(handoffTurn);
+  expect(await services.conversations.runBatch('worker')).toBe(0);
+  expect(sent).toHaveLength(afterHandoff);
+});
+
+it.each([{ clarification: '' }, { recovery: ' \t' }, {}])(
+  'accepts and preserves optional fallback fields on create and edit (%j)',
+  async (fallbacks) => {
+    const options = [{ meaning: 'مشتری مایل به دیدن فیلم است', targetId: onlineId }];
+    const created = await manage('POST', '', {
+      name: 'فیلم کلاس',
+      content: 'مایلید فیلم کلاس را ببینید؟',
+      questions: [],
+      continuations: { options, ...fallbacks },
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const { id } = created.json<{ data: { id: string } }>().data;
+    const saved = () => db.exactAnswer.findUniqueOrThrow({ where: { id } });
+    expect((await saved()).continuations).toEqual({ options, ...fallbacks });
+
+    const renamed = await manage('PATCH', `/${id}`, { name: 'فیلم جلسه' });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect((await saved()).continuations).toEqual({ options, ...fallbacks });
+
+    const edited = await manage('PATCH', `/${id}`, { continuations: { options, ...fallbacks } });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await saved()).continuations).toEqual({ options, ...fallbacks });
+  },
+);
+
 it('keeps overlapping chats independent and ignores duplicate updates before and after a turn', async () => {
   await enterFormat(105);
   const pending = incoming(106, registration);
@@ -393,6 +530,20 @@ it('rejects unknown targets and recovers when a previously approved target is de
   await reply(111, format, 'از راه دور', match(1), recover);
   await reply(111, format, 'پس حضوری میام', match(0), onsite);
   await ordinaryAddress(111);
+
+  const existing = await db.exactAnswer.findUniqueOrThrow({ where: { id: formatId } });
+  const options = (existing.continuations as { options: object[] }).options;
+  const cleared = await manage('PATCH', `/${formatId}`, {
+    continuations: { options, clarification: clarify, recovery: '' },
+  });
+  expect(cleared.statusCode, cleared.body).toBe(200);
+  expect(
+    (await db.exactAnswer.findUniqueOrThrow({ where: { id: formatId } })).continuations,
+  ).toEqual({
+    options,
+    clarification: clarify,
+    recovery: '',
+  });
 });
 
 it('suppresses an in-flight branch when a human takes control during model inference', async () => {

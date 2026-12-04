@@ -796,6 +796,68 @@ button.list-card:hover {
 .field .field-error {
   color: var(--danger);
 }
+.continuation-editor,
+.continuation-path {
+  min-inline-size: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: clamp(10px, 3vw, 18px);
+}
+.continuation-editor {
+  margin-block: 18px;
+  background: var(--surface-soft);
+}
+.continuation-editor legend {
+  padding-inline: 5px;
+  font-weight: 700;
+}
+.continuation-editor p {
+  margin-block: 0 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.continuation-path {
+  margin-block-end: 12px;
+  background: var(--surface);
+}
+.continuation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.continuation-fields > div {
+  min-inline-size: 0;
+}
+.continuation-fields .field {
+  margin-block-end: 8px;
+}
+.continuation-fields textarea {
+  min-height: 76px;
+}
+.continuation-preview {
+  margin-block-end: 8px;
+  font-size: 0.88rem;
+}
+.continuation-preview summary {
+  cursor: pointer;
+}
+.continuation-preview p {
+  max-block-size: 12rem;
+  overflow: auto;
+  margin-block: 8px 0;
+}
+.continuation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.continuation-fallbacks {
+  border-block-start: 1px solid var(--border);
+  margin-block-start: 16px;
+  padding-block-start: 12px;
+}
 .chunk {
   margin-top: 10px;
   padding: 13px;

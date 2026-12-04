@@ -8,15 +8,27 @@ export declare class QuestionContinuation {
     private readonly logger;
     constructor(db: PrismaClient, model: Pick<ReplyDecisionModel, 'decide'>, logger: Logger);
     resolve(pending: PendingQuestion, reply: string, businessAccountId: string): Promise<{
-        answer: string;
+        answer: string | undefined;
         next: {
-            clarification: string;
-            recovery: string;
             options: {
                 meaning: string;
                 targetId: string;
             }[];
             question: string;
+            clarification?: string | undefined;
+            recovery?: string | undefined;
+        };
+        reason: string;
+    } | {
+        answer: string;
+        next: {
+            options: {
+                meaning: string;
+                targetId: string;
+            }[];
+            question: string;
+            clarification?: string | undefined;
+            recovery?: string | undefined;
         } | null;
         reason: string;
     } | null>;

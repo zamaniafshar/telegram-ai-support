@@ -1,4 +1,4 @@
-import { ContinuationEditor } from './ContinuationEditor';
+import { ContinuationEditor, continuationDraft, continuationPayload } from './ContinuationEditor';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +8,12 @@ import { z } from 'zod';
 import { request, jsonBody } from '../../core/api';
 import { formatDate } from '../../core/format';
 import { useTelegramMainButton, telegram } from '../../core/telegram';
-import type { ExactAnswerItem, KnowledgeDraft, KnowledgeItem } from '../../core/types';
+import type {
+  AnswerContinuations,
+  ExactAnswerItem,
+  KnowledgeDraft,
+  KnowledgeItem,
+} from '../../core/types';
 import {
   Badge,
   Button,
@@ -28,6 +33,13 @@ interface KnowledgeList {
   published: KnowledgeItem[];
   drafts: KnowledgeDraft[];
   exactAnswers?: ExactAnswerItem[];
+}
+interface ExactAnswerFormPayload {
+  name: string;
+  content: string;
+  questions?: string[];
+  isActive: boolean;
+  continuations?: AnswerContinuations | null;
 }
 interface KnowledgeDetail {
   item: KnowledgeItem;
@@ -404,6 +416,7 @@ export function DraftEditorPage() {
   const { businessPath } = useSession();
   const navigate = useNavigate();
   const toast = useToast();
+  const client = useQueryClient();
 
   const isNew = !id || id === 'new';
   const initialType = searchParams.get('type') === 'exact' ? 'EXACT_ANSWER' : 'KNOWLEDGE';
@@ -417,6 +430,8 @@ export function DraftEditorPage() {
   const [exactQuestions, setExactQuestions] = useState('');
   const [exactContent, setExactContent] = useState('');
   const [exactActive, setExactActive] = useState(true);
+  const [exactContinuations, setExactContinuations] = useState(continuationDraft);
+  const exactForm = useRef<HTMLFormElement>(null);
 
   const query = useQuery({
     queryKey: ['knowledge-draft', businessPath(''), id],
@@ -547,19 +562,20 @@ export function DraftEditorPage() {
   }, [businessPath, confirm, form, navigate, save, toast]);
 
   const createExactMutation = useMutation({
-    mutationFn: (body: { name: string; content: string; questions: string[]; isActive: boolean }) =>
+    mutationFn: (body: ExactAnswerFormPayload) =>
       request<ExactAnswerItem>(businessPath('/exact-answers'), {
         method: 'POST',
         body: jsonBody(body),
       }),
     onSuccess: async (created) => {
+      void client.invalidateQueries({ queryKey: ['knowledge', businessPath('')] });
       toast('پاسخ کپی‌پیست FAQ با موفقیت ثبت شد.');
       await navigate(`/knowledge/exact-answers/${created.id}`, { replace: true });
     },
-    onError: (error) => toast(error.message, 'error'),
   });
 
   const handleSaveExact = () => {
+    if (createExactMutation.isPending) return;
     const name = exactTitle.trim();
     const content = exactContent.trim();
     const questions = exactQuestions
@@ -576,11 +592,13 @@ export function DraftEditorPage() {
       return;
     }
 
+    const continuations = continuationPayload(exactContinuations);
     createExactMutation.mutate({
       name,
       content,
       questions,
       isActive: exactActive,
+      ...(continuations ? { continuations } : {}),
     });
   };
 
@@ -592,7 +610,7 @@ export function DraftEditorPage() {
       if (contentType === 'KNOWLEDGE') {
         void publish();
       } else {
-        handleSaveExact();
+        exactForm.current?.requestSubmit();
       }
     },
     isReady,
@@ -727,13 +745,20 @@ export function DraftEditorPage() {
                   </div>
                 </form>
               ) : (
-                <div>
+                <form
+                  ref={exactForm}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleSaveExact();
+                  }}
+                >
                   <label className="field">
                     عنوان پاسخ
                     <input
                       value={exactTitle}
                       onChange={(e) => setExactTitle(e.target.value)}
                       maxLength={200}
+                      required
                       placeholder="برای نمونه: شماره شبا و کارت فروشگاه"
                     />
                     <small>این نام برای دسته‌بندی و شناسایی در پنل مدیریت است.</small>
@@ -755,6 +780,7 @@ export function DraftEditorPage() {
                     متن دقیق پاسخ (کپی‌پیست)
                     <textarea
                       value={exactContent}
+                      required
                       onChange={(e) => setExactContent(e.target.value)}
                       style={{ minHeight: '180px' }}
                       placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
@@ -780,12 +806,17 @@ export function DraftEditorPage() {
                     />
                     <span>فعال در پاسخ‌گویی خودکار</span>
                   </label>
+                  <ContinuationEditor value={exactContinuations} onChange={setExactContinuations} />
+                  {createExactMutation.error && (
+                    <p className="field-error" role="alert">
+                      {createExactMutation.error.message}
+                    </p>
+                  )}
                   <div className="button-row">
                     <Button
-                      type="button"
+                      type="submit"
                       variant="primary"
                       disabled={createExactMutation.isPending}
-                      onClick={handleSaveExact}
                     >
                       {createExactMutation.isPending && (
                         <span className="button-spinner" aria-hidden="true" />
@@ -793,7 +824,7 @@ export function DraftEditorPage() {
                       ذخیره پاسخ کپی‌پیست
                     </Button>
                   </div>
-                </div>
+                </form>
               )}
             </div>
 
@@ -889,6 +920,9 @@ export function ExactAnswerDetailPage() {
   const [editQuestions, setEditQuestions] = useState('');
   const [editContent, setEditContent] = useState('');
   const [editActive, setEditActive] = useState(true);
+  const [editContinuations, setEditContinuations] = useState<ReturnType<
+    typeof continuationDraft
+  > | null>(null);
 
   const queryKey = ['exact-answer-detail', businessPath(''), id];
   const query = useQuery({
@@ -898,15 +932,6 @@ export function ExactAnswerDetailPage() {
   });
 
   const item = query.data;
-
-  useEffect(() => {
-    if (item) {
-      setEditName(item.name);
-      setEditQuestions(item.questions.map((q) => q.questionText).join('\n'));
-      setEditContent(item.content);
-      setEditActive(item.isActive);
-    }
-  }, [item]);
 
   const toggleActiveMutation = useMutation({
     mutationFn: (isActive: boolean) =>
@@ -923,7 +948,7 @@ export function ExactAnswerDetailPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (body: { name: string; content: string; questions: string[]; isActive: boolean }) =>
+    mutationFn: (body: ExactAnswerFormPayload) =>
       request<ExactAnswerItem>(businessPath(`/exact-answers/${encodeURIComponent(id)}`), {
         method: 'PATCH',
         body: jsonBody(body),
@@ -934,7 +959,6 @@ export function ExactAnswerDetailPage() {
       await client.invalidateQueries({ queryKey: ['knowledge'] });
       toast('تغییرات پاسخ با موفقیت ذخیره شد.');
     },
-    onError: (error) => toast(error.message, 'error'),
   });
 
   const deleteMutation = useMutation({
@@ -952,6 +976,7 @@ export function ExactAnswerDetailPage() {
   });
 
   const handleSaveUpdate = () => {
+    if (!item || updateMutation.isPending) return;
     const name = editName.trim();
     const content = editContent.trim();
     const questions = editQuestions
@@ -971,8 +996,11 @@ export function ExactAnswerDetailPage() {
     updateMutation.mutate({
       name,
       content,
-      questions,
+      ...(editQuestions !== item.questions.map((q) => q.questionText).join('\n')
+        ? { questions }
+        : {}),
       isActive: editActive,
+      ...(editContinuations ? { continuations: continuationPayload(editContinuations) } : {}),
     });
   };
 
@@ -995,7 +1023,13 @@ export function ExactAnswerDetailPage() {
 
           {editing ? (
             <div className="split-grid">
-              <div className="form-card">
+              <form
+                className="form-card"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handleSaveUpdate();
+                }}
+              >
                 <h3>ویرایش پاسخ کپی‌پیست</h3>
                 <label className="field">
                   عنوان پاسخ
@@ -1003,6 +1037,7 @@ export function ExactAnswerDetailPage() {
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
                     maxLength={200}
+                    required
                   />
                   <small>این نام برای دسته‌بندی و شناسایی در پنل مدیریت است.</small>
                 </label>
@@ -1019,6 +1054,7 @@ export function ExactAnswerDetailPage() {
                   متن دقیق پاسخ (کپی‌پیست)
                   <textarea
                     value={editContent}
+                    required
                     onChange={(e) => setEditContent(e.target.value)}
                     style={{ minHeight: '180px' }}
                     placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
@@ -1044,13 +1080,17 @@ export function ExactAnswerDetailPage() {
                   />
                   <span>فعال در پاسخ‌گویی خودکار</span>
                 </label>
+                <ContinuationEditor
+                  value={editContinuations ?? continuationDraft(item.continuations)}
+                  onChange={setEditContinuations}
+                />
+                {updateMutation.error && (
+                  <p className="field-error" role="alert">
+                    {updateMutation.error.message}
+                  </p>
+                )}
                 <div className="button-row">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={updateMutation.isPending}
-                    onClick={handleSaveUpdate}
-                  >
+                  <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
                     {updateMutation.isPending && (
                       <span className="button-spinner" aria-hidden="true" />
                     )}
@@ -1058,18 +1098,13 @@ export function ExactAnswerDetailPage() {
                   </Button>
                   <Button
                     type="button"
-                    onClick={() => {
-                      setEditing(false);
-                      setEditName(item.name);
-                      setEditQuestions(item.questions.map((q) => q.questionText).join('\n'));
-                      setEditContent(item.content);
-                      setEditActive(item.isActive);
-                    }}
+                    disabled={updateMutation.isPending}
+                    onClick={() => setEditing(false)}
                   >
                     انصراف
                   </Button>
                 </div>
-              </div>
+              </form>
               <aside>
                 <Card title="راهنما">
                   <p className="muted" style={{ lineHeight: 1.8 }}>
@@ -1157,7 +1192,19 @@ export function ExactAnswerDetailPage() {
                   >
                     {item.isActive ? 'غیرفعال‌سازی در پاسخ‌گویی' : 'فعال‌سازی در پاسخ‌گویی'}
                   </Button>
-                  <Button onClick={() => setEditing(true)}>ویرایش پاسخ</Button>
+                  <Button
+                    onClick={() => {
+                      setEditName(item.name);
+                      setEditQuestions(item.questions.map((q) => q.questionText).join('\n'));
+                      setEditContent(item.content);
+                      setEditActive(item.isActive);
+                      setEditContinuations(null);
+                      updateMutation.reset();
+                      setEditing(true);
+                    }}
+                  >
+                    ویرایش پاسخ
+                  </Button>
                   <Button variant="danger" onClick={() => setDeleteOpen(true)}>
                     حذف پاسخ
                   </Button>
@@ -1177,8 +1224,6 @@ export function ExactAnswerDetailPage() {
               </aside>
             </div>
           )}
-
-          <ContinuationEditor key={businessPath(id)} item={item} />
 
           {deleteOpen && (
             <Dialog

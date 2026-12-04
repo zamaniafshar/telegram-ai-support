@@ -803,6 +803,7 @@ export class MiniAppManagementService {
       content: string;
       questions: string[];
       isActive?: boolean | undefined;
+      continuations?: Continuations | null | undefined;
     },
   ) {
     requireRole(context, AdminRole.ADMIN);
@@ -817,6 +818,7 @@ export class MiniAppManagementService {
       questions: input.questions,
       adminId: context.admin.id,
       isActive: input.isActive ?? true,
+      continuations: input.continuations,
     });
   }
 
@@ -829,16 +831,14 @@ export class MiniAppManagementService {
       content?: string | undefined;
       questions?: string[] | undefined;
       isActive?: boolean | undefined;
+      continuations?: Continuations | null | undefined;
     },
   ) {
     requireRole(context, AdminRole.ADMIN);
     requireBusiness(context, businessAccountId);
     if (!this.exactAnswers) throw new ResourceUnavailableError();
     return this.exactAnswers.update(id, businessAccountId, {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.content !== undefined ? { content: input.content } : {}),
-      ...(input.questions !== undefined ? { questions: input.questions } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      ...input,
       adminId: context.admin.id,
     });
   }

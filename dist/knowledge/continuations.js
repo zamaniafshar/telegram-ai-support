@@ -1,7 +1,7 @@
 import { z } from 'zod';
 export const continuationsSchema = z.strictObject({
-    clarification: z.string().trim().min(1).max(4096),
-    recovery: z.string().trim().min(1).max(4096),
+    clarification: z.string().max(4096).optional(),
+    recovery: z.string().max(4096).optional(),
     options: z
         .array(z.strictObject({
         meaning: z.string().trim().min(1).max(1000),

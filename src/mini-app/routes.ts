@@ -360,6 +360,7 @@ function registerMiniAppRoutes(
         content: z.string().trim().min(1).max(100_000),
         questions: z.array(z.string().trim().min(1).max(1000)),
         isActive: z.boolean().optional(),
+        continuations: continuationsSchema.nullable().optional(),
       })
       .parse(request.body);
     return data(await management.createExactAnswer(context, businessId, body));
@@ -374,13 +375,15 @@ function registerMiniAppRoutes(
         content: z.string().trim().min(1).max(100_000).optional(),
         questions: z.array(z.string().trim().min(1).max(1000)).optional(),
         isActive: z.boolean().optional(),
+        continuations: continuationsSchema.nullable().optional(),
       })
       .refine(
         (val) =>
           val.name !== undefined ||
           val.content !== undefined ||
           val.questions !== undefined ||
-          val.isActive !== undefined,
+          val.isActive !== undefined ||
+          val.continuations !== undefined,
       )
       .parse(request.body);
     return data(await management.updateExactAnswer(context, businessId, id, body));

@@ -253,7 +253,71 @@ describe('DraftEditorPage at /knowledge/new', () => {
   });
 });
 
-it('lets the employer link an approved answer, supply both fallback messages and return to standalone', async () => {
+const approvedTarget = {
+  id: 'next',
+  name: 'کلاس‌های پیشرفته',
+  content: 'برای کلاس پیشرفته ثبت‌نام کنید.',
+  isActive: true,
+};
+
+it.each([
+  ['', ''],
+  ['  یک مورد رو مشخص کن.  ', ''],
+  ['', 'دوباره بفرمایید.'],
+  ['   ', ''],
+])(
+  'creates an FAQ with path settings and optional fallback values (%j, %j)',
+  async (clarification, recovery) => {
+    const path = '/api/v1/businesses/business-1/exact-answers';
+    mockRequest.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/knowledge')) return Promise.resolve({ exactAnswers: [approvedTarget] });
+      if (url === path && init?.method === 'POST') return Promise.resolve({ id: 'created' });
+      throw new Error('Unexpected request');
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/knowledge/new?type=exact']}>
+          <Routes>
+            <Route path="/knowledge/new" element={<DraftEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText(/شماره شبا و کارت فروشگاه/i), 'سابقه');
+    await user.type(screen.getByPlaceholderText(/متن پیام اول/i), 'قبلاً شرکت کردید؟');
+    await user.click(screen.getByRole('button', { name: 'افزودن مسیر' }));
+    await user.type(screen.getByLabelText('منظور مشتری'), 'سابقه شرکت دارد');
+    await screen.findByRole('option', { name: approvedTarget.name });
+    await user.selectOptions(screen.getByLabelText('پاسخ تأییدشده'), approvedTarget.id);
+    if (clarification) await user.type(screen.getByLabelText(/پیام برای پاسخ مبهم/), clarification);
+    if (recovery) await user.type(screen.getByLabelText(/پیام برای پاسخ نامرتبط/), recovery);
+    await user.click(screen.getByRole('button', { name: 'ذخیره پاسخ کپی‌پیست' }));
+
+    expect(mockRequest).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'سابقه',
+          content: 'قبلاً شرکت کردید؟',
+          questions: [],
+          isActive: true,
+          continuations: {
+            clarification,
+            recovery,
+            options: [{ meaning: 'سابقه شرکت دارد', targetId: approvedTarget.id }],
+          },
+        }),
+      }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/knowledge/exact-answers/created', {
+      replace: true,
+    });
+  },
+);
+
+it('edits continuation settings with the main save, keeps input after failure, and removes paths', async () => {
   const parent = {
     id: 'parent',
     name: 'سابقه',
@@ -262,21 +326,24 @@ it('lets the employer link an approved answer, supply both fallback messages and
     isActive: true,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    continuations: null as unknown,
+    continuations: {
+      options: [{ meaning: 'سابقه شرکت در کلاس دارد', targetId: approvedTarget.id }],
+      clarification: 'یک مورد رو مشخص کن.',
+    } as unknown,
   };
   const path = '/api/v1/businesses/business-1/exact-answers/parent';
+  let fail = true;
   mockRequest.mockImplementation((url: string, init?: RequestInit) => {
-    if (url.endsWith('/knowledge'))
-      return Promise.resolve({
-        exactAnswers: [{ id: 'next', name: 'کلاس‌های پیشرفته', isActive: true }],
-      });
-    if (url === path) return Promise.resolve({ ...parent });
-    if (url === path + '/continuations' && init?.method === 'PUT') {
-      parent.continuations = (
-        JSON.parse(typeof init.body === 'string' ? init.body : '') as { continuations: unknown }
-      ).continuations;
-      return Promise.resolve({ ok: true });
+    if (url.endsWith('/knowledge')) return Promise.resolve({ exactAnswers: [approvedTarget] });
+    if (url === path && init?.method === 'PATCH') {
+      if (fail) {
+        fail = false;
+        return Promise.reject(new Error('ذخیره انجام نشد. دوباره تلاش کنید.'));
+      }
+      Object.assign(parent, JSON.parse(typeof init.body === 'string' ? init.body : ''));
+      return Promise.resolve({ ...parent });
     }
+    if (url === path) return Promise.resolve({ ...parent });
     throw new Error('Unexpected request');
   });
   render(
@@ -289,25 +356,32 @@ it('lets the employer link an approved answer, supply both fallback messages and
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'تنظیم ادامه گفتگو' }));
-  await user.click(await screen.findByRole('button', { name: 'افزودن مسیر' }));
-  await user.type(screen.getByLabelText('منظور مشتری'), 'سابقه شرکت در کلاس دارد');
-  await user.selectOptions(screen.getByLabelText('پیام بعدی'), 'next');
-  await user.type(screen.getByLabelText('پیام برای پاسخ مبهم یا چندمنظوره'), 'یک مورد رو مشخص کن.');
-  await user.type(
-    screen.getByLabelText('پیام برای پاسخ نامرتبط یا خطای تشخیص'),
-    'دوباره بفرمایید.',
-  );
-  await user.click(screen.getByRole('button', { name: 'ذخیره مسیرها' }));
-  expect(await screen.findByText('۱ مسیر برای پاسخ مشتری')).toBeInTheDocument();
+  const edit = await screen.findByRole('button', { name: 'ویرایش پاسخ' });
+  expect(screen.queryByText('ادامه گفتگو')).not.toBeInTheDocument();
+  await user.click(edit);
+  const meaning = screen.getByLabelText('منظور مشتری');
+  const clarification = screen.getByLabelText(/پیام برای پاسخ مبهم/);
+  const recovery = screen.getByLabelText(/پیام برای پاسخ نامرتبط/);
+  expect(clarification).toHaveValue('یک مورد رو مشخص کن.');
+  expect(recovery).toHaveValue('');
+  await user.clear(clarification);
+  await user.clear(meaning);
+  await user.type(meaning, 'قبلاً ثبت‌نام کرده است');
+  await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('ذخیره انجام نشد.');
+  expect(clarification).toHaveValue('');
+  expect(meaning).toHaveValue('قبلاً ثبت‌نام کرده است');
+
+  await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
+  await screen.findByRole('button', { name: 'ویرایش پاسخ' });
   expect(parent.continuations).toEqual({
-    options: [{ meaning: 'سابقه شرکت در کلاس دارد', targetId: 'next' }],
-    clarification: 'یک مورد رو مشخص کن.',
-    recovery: 'دوباره بفرمایید.',
+    options: [{ meaning: 'قبلاً ثبت‌نام کرده است', targetId: approvedTarget.id }],
+    clarification: '',
+    recovery: '',
   });
-  await user.click(screen.getByRole('button', { name: 'تنظیم ادامه گفتگو' }));
+  await user.click(screen.getByRole('button', { name: 'ویرایش پاسخ' }));
   await user.click(screen.getByRole('button', { name: 'حذف مسیر' }));
-  await user.click(screen.getByRole('button', { name: 'ذخیره مسیرها' }));
-  expect(await screen.findByText('گفتگو با این پیام پایان می‌یابد.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
+  await screen.findByRole('button', { name: 'ویرایش پاسخ' });
   expect(parent.continuations).toBeNull();
 });

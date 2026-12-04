@@ -11,6 +11,7 @@ export interface CreateExactAnswerInput {
     questions: string[];
     adminId?: string | undefined;
     isActive?: boolean | undefined;
+    continuations?: Continuations | null | undefined;
 }
 export interface UpdateExactAnswerInput {
     name?: string | undefined;
@@ -18,8 +19,10 @@ export interface UpdateExactAnswerInput {
     isActive?: boolean | undefined;
     questions?: string[] | undefined;
     adminId?: string | undefined;
+    continuations?: Continuations | null | undefined;
 }
 export declare class ExactAnswerService implements ExactAnswerMatcher {
+    #private;
     private readonly prisma;
     private readonly embeddings;
     private readonly vectors;

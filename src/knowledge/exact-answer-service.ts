@@ -1,4 +1,4 @@
-import { pendingQuestionFor, type Continuations } from './continuations.js';
+import { continuationsSchema, pendingQuestionFor, type Continuations } from './continuations.js';
 import { ValidationError } from '../utils/errors.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
@@ -14,6 +14,7 @@ export interface CreateExactAnswerInput {
   questions: string[];
   adminId?: string | undefined;
   isActive?: boolean | undefined;
+  continuations?: Continuations | null | undefined;
 }
 
 export interface UpdateExactAnswerInput {
@@ -22,6 +23,7 @@ export interface UpdateExactAnswerInput {
   isActive?: boolean | undefined;
   questions?: string[] | undefined;
   adminId?: string | undefined;
+  continuations?: Continuations | null | undefined;
 }
 
 export class ExactAnswerService implements ExactAnswerMatcher {
@@ -133,6 +135,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
   }
 
   async create(input: CreateExactAnswerInput) {
+    await this.#validateContinuationTargets(input.businessAccountId, input.continuations);
     const cleanQuestions = input.questions.map((q) => q.trim()).filter((q) => q.length > 0);
 
     const answerId = newId();
@@ -169,6 +172,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
           businessAccountId: input.businessAccountId,
           name: input.name,
           content: input.content,
+          ...(input.continuations ? { continuations: input.continuations } : {}),
           isActive: input.isActive ?? true,
           createdByAdminId: input.adminId ?? null,
           updatedByAdminId: input.adminId ?? null,
@@ -198,6 +202,20 @@ export class ExactAnswerService implements ExactAnswerMatcher {
       where: { id, businessAccountId },
       include: { questions: true },
     });
+    await this.#validateContinuationTargets(
+      businessAccountId,
+      input.continuations,
+      existing.continuations,
+    );
+    const changes = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.content !== undefined ? { content: input.content } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      ...(input.adminId !== undefined ? { updatedByAdminId: input.adminId } : {}),
+      ...(input.continuations !== undefined
+        ? { continuations: input.continuations ?? Prisma.DbNull }
+        : {}),
+    };
 
     if (input.questions !== undefined) {
       const cleanQuestions = input.questions.map((q) => q.trim()).filter((q) => q.length > 0);
@@ -241,10 +259,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
         return tx.exactAnswer.update({
           where: { id },
           data: {
-            ...(input.name !== undefined ? { name: input.name } : {}),
-            ...(input.content !== undefined ? { content: input.content } : {}),
-            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-            ...(input.adminId !== undefined ? { updatedByAdminId: input.adminId } : {}),
+            ...changes,
             questions: {
               create: newQuestionRecords.map((q) => ({
                 id: q.id,
@@ -268,12 +283,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
     // Only updating attributes without changing questions
     const updated = await this.prisma.exactAnswer.update({
       where: { id },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.content !== undefined ? { content: input.content } : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-        ...(input.adminId !== undefined ? { updatedByAdminId: input.adminId } : {}),
-      },
+      data: changes,
       include: { questions: true },
     });
 
@@ -307,18 +317,27 @@ export class ExactAnswerService implements ExactAnswerMatcher {
     configuration: Continuations | null,
     adminId: string,
   ) {
-    if (configuration) {
-      const targetIds = [...new Set(configuration.options.map((option) => option.targetId))];
-      const activeTargets = await this.prisma.exactAnswer.count({
-        where: { id: { in: targetIds }, businessAccountId, isActive: true },
-      });
-      if (activeTargets !== targetIds.length)
-        throw new ValidationError('پاسخ مقصد باید از پاسخ‌های فعال همین کسب‌وکار باشد.');
-    }
-    await this.prisma.exactAnswer.update({
-      where: { id, businessAccountId },
-      data: { continuations: configuration ?? Prisma.DbNull, updatedByAdminId: adminId },
+    await this.update(id, businessAccountId, { continuations: configuration, adminId });
+  }
+
+  async #validateContinuationTargets(
+    businessAccountId: string,
+    configuration: Continuations | null | undefined,
+    saved?: unknown,
+  ) {
+    if (!configuration) return;
+    const savedOptions = continuationsSchema.safeParse(saved).data?.options ?? [];
+    const changedOptions = configuration.options.filter(
+      ({ meaning, targetId }) =>
+        !savedOptions.some((option) => option.meaning === meaning && option.targetId === targetId),
+    );
+    const targetIds = [...new Set(changedOptions.map((option) => option.targetId))];
+    if (!targetIds.length) return;
+    const activeTargets = await this.prisma.exactAnswer.count({
+      where: { id: { in: targetIds }, businessAccountId, isActive: true },
     });
+    if (activeTargets !== targetIds.length)
+      throw new ValidationError('پاسخ مقصد باید از پاسخ‌های فعال همین کسب‌وکار باشد.');
   }
 
   async delete(id: string, businessAccountId: string): Promise<void> {

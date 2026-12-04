@@ -117,8 +117,8 @@ export interface ExactQuestionItem {
 
 export interface AnswerContinuations {
   options: { meaning: string; targetId: string }[];
-  clarification: string;
-  recovery: string;
+  clarification?: string;
+  recovery?: string;
 }
 
 export interface ExactAnswerItem {

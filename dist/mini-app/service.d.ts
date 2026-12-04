@@ -516,6 +516,7 @@ export declare class MiniAppManagementService {
         content: string;
         questions: string[];
         isActive?: boolean | undefined;
+        continuations?: Continuations | null | undefined;
     }): Promise<{
         questions: {
             id: string;
@@ -543,6 +544,7 @@ export declare class MiniAppManagementService {
         content?: string | undefined;
         questions?: string[] | undefined;
         isActive?: boolean | undefined;
+        continuations?: Continuations | null | undefined;
     }): Promise<{
         questions: {
             id: string;

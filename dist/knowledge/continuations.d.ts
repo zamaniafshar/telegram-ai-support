@@ -1,7 +1,7 @@
 import { z } from 'zod';
 export declare const continuationsSchema: z.ZodObject<{
-    clarification: z.ZodString;
-    recovery: z.ZodString;
+    clarification: z.ZodOptional<z.ZodString>;
+    recovery: z.ZodOptional<z.ZodString>;
     options: z.ZodArray<z.ZodObject<{
         meaning: z.ZodString;
         targetId: z.ZodUUID;
@@ -9,8 +9,8 @@ export declare const continuationsSchema: z.ZodObject<{
 }, z.core.$strict>;
 export type Continuations = z.infer<typeof continuationsSchema>;
 export declare const pendingQuestionSchema: z.ZodObject<{
-    clarification: z.ZodString;
-    recovery: z.ZodString;
+    clarification: z.ZodOptional<z.ZodString>;
+    recovery: z.ZodOptional<z.ZodString>;
     options: z.ZodArray<z.ZodObject<{
         meaning: z.ZodString;
         targetId: z.ZodUUID;
@@ -21,8 +21,8 @@ export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
 export declare const continuationDeliverySchema: z.ZodObject<{
     answer: z.ZodString;
     next: z.ZodNullable<z.ZodObject<{
-        clarification: z.ZodString;
-        recovery: z.ZodString;
+        clarification: z.ZodOptional<z.ZodString>;
+        recovery: z.ZodOptional<z.ZodString>;
         options: z.ZodArray<z.ZodObject<{
             meaning: z.ZodString;
             targetId: z.ZodUUID;

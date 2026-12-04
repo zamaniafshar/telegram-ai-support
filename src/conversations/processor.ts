@@ -464,7 +464,7 @@ export class ConversationProcessor {
       ? pendingQuestionSchema.parse(conversation.pendingQuestion)
       : null;
     const continuations = this.continuations;
-    const continued =
+    const continuation =
       pending && !delivery
         ? continuations
           ? await this.messenger.whileTyping(conversationId, () =>
@@ -472,8 +472,17 @@ export class ConversationProcessor {
             )
           : { answer: pending.recovery, next: pending, reason: 'DECISION_UNAVAILABLE' }
         : null;
-    // A new topic starts with the customer's actual request, without rewriting it against the old question.
-    const supportContext = pending ? [] : context;
+    const continued = continuation?.answer?.trim() ? continuation : null;
+    const missingFallback = continuation !== null && !continued;
+    if (missingFallback) {
+      // An ordinary support retry must not classify the same reply against the closed question.
+      await this.prisma.conversation.updateMany({
+        where: { id: conversationId, mode: ConversationMode.AI, processingLeaseOwner: workerId },
+        data: { pendingQuestion: Prisma.DbNull },
+      });
+    }
+    // A new topic starts with the actual request, without rewriting it against the old question.
+    const supportContext = pending && !missingFallback ? [] : context;
     let answer =
       delivery?.answer ??
       continued?.answer ??
