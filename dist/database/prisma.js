@@ -22,13 +22,12 @@ export function createPrismaClient(config, logger) {
             }, `db query executed (${e.duration}ms)`);
         });
         prisma.$on('error', (e) => {
-            const isSystemLog = isInsideSystemLogger() || /systemlog/i.test(e.message);
+            const isSystemLog = isInsideSystemLogger() || /\bprisma\.systemLog\./i.test(e.message);
             logger.error({
                 category: 'DATABASE',
                 target: e.target,
-                message: e.message,
                 _fromSystemLogger: isSystemLog,
-            }, 'database error');
+            }, e.message);
         });
         prisma.$on('warn', (e) => {
             const isSystemLog = isInsideSystemLogger() || /systemlog/i.test(e.message);

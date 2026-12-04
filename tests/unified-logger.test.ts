@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { createLogger, type LogRecord } from '../src/observability/logger.js';
 import { SystemLogRepository } from '../src/observability/system-log-repository.js';
+import { runInSystemLogScope } from '../src/observability/types.js';
 import { testConfig } from './helpers.js';
 
 interface LogItem {
@@ -157,6 +158,40 @@ describe('Unified Logger System (Single Source of Truth)', () => {
     expect(meta['telegramChatId']).toBe('987654321012345678');
     expect((meta['err'] as Record<string, unknown>)['message']).toBe('connection reset');
     expect((meta['payload'] as Record<string, unknown>)['self']).toBe('[Circular]');
+  });
+
+  it('persists original database errors as text while other logs are being written', async () => {
+    const create = vi.fn().mockResolvedValue({});
+    const prisma = { systemLog: { create } } as unknown as PrismaClient;
+    const logger = createLogger(testConfig({ LOG_LEVEL: 'silent' }), prisma);
+    const original =
+      'The column `ExactAnswer.continuations` does not exist in the current database.';
+
+    const activeLogWrite = runInSystemLogScope(() => Promise.resolve());
+    logger.error({ category: 'DATABASE', message: original }, 'database error');
+    logger.error(
+      { err: Object.assign(new Error(original), { code: 'P2022' }), reqId: 'save-continuations' },
+      'request failed',
+    );
+    await activeLogWrite;
+
+    await logger.flushDb?.();
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({
+        message: original,
+        metadata: expect.objectContaining({ errorText: original }),
+      }),
+    });
+    expect(create).toHaveBeenNthCalledWith(2, {
+      data: expect.objectContaining({
+        message: original,
+        errorCode: 'P2022',
+        correlationId: 'save-continuations',
+        metadata: expect.objectContaining({ errorText: original }),
+      }),
+    });
   });
 
   it('SystemLogRepository queries, filters, and summarizes logs for admin panel', async () => {

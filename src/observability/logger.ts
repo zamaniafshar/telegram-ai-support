@@ -16,6 +16,7 @@ import {
   sanitize,
 } from './types.js';
 import { SystemLogBuffer } from './system-log-buffer.js';
+import { redactTraceText } from './trace-safety.js';
 
 const redactPaths = [
   'req.headers.authorization',
@@ -68,7 +69,7 @@ export function recordToSystemLogEntry(record: LogRecord): SystemLogEntry | null
         ? record['message']
         : 'system event';
 
-  if (/systemlog/i.test(rawQuery) || /systemlog/i.test(rawMsg)) return null;
+  if (/\bSystemLog\b/i.test(rawQuery)) return null;
   if (
     /^(begin|commit|rollback|savepoint|release\s+savepoint|set\s+autocommit|set\s+names)\b/i.test(
       rawQuery,
@@ -86,13 +87,26 @@ export function recordToSystemLogEntry(record: LogRecord): SystemLogEntry | null
   else if (levelNum <= 50) level = 'ERROR';
   else level = 'FATAL';
 
+  const err = record['err'] as { message?: unknown; code?: unknown } | undefined;
+  const originalError =
+    typeof err?.message === 'string'
+      ? err.message
+      : typeof record['message'] === 'string'
+        ? record['message']
+        : rawMsg;
+  const errorText =
+    levelNum >= 50 && originalError.trim() ? redactTraceText(originalError, 5000) : null;
+
   let message: string;
   let messageFa: string;
 
   const req = record['req'] as { method?: string; url?: string } | undefined;
   const res = record['res'] as { statusCode?: number } | undefined;
 
-  if (rawQuery) {
+  if (errorText) {
+    message = errorText;
+    messageFa = typeof record['messageFa'] === 'string' ? record['messageFa'] : errorText;
+  } else if (rawQuery) {
     const rt =
       typeof record['durationMs'] === 'number' ? ` (${String(record['durationMs'])}ms)` : '';
     message = `db query${rt}: ${sanitize(rawQuery, 450)}`;
@@ -120,7 +134,7 @@ export function recordToSystemLogEntry(record: LogRecord): SystemLogEntry | null
   } else if (rawQuery) {
     category = 'DATABASE';
   } else {
-    const lower = message.toLowerCase();
+    const lower = rawMsg.toLowerCase();
     if (req || res || typeof record['reqId'] === 'string' || lower.includes('request completed')) {
       category = 'HTTP';
     } else if (lower.includes('webhook') || record['webhook'] !== undefined) {
@@ -194,8 +208,8 @@ export function recordToSystemLogEntry(record: LogRecord): SystemLogEntry | null
   const errorCode =
     typeof record['errorCode'] === 'string'
       ? record['errorCode']
-      : typeof (record['err'] as { code?: string } | undefined)?.code === 'string'
-        ? (record['err'] as { code: string }).code
+      : typeof err?.code === 'string'
+        ? err.code
         : null;
 
   if (errorCode && fixHints[errorCode]) {
@@ -230,6 +244,7 @@ export function recordToSystemLogEntry(record: LogRecord): SystemLogEntry | null
       metadata[k] = safeJsonValue(v);
     }
   }
+  if (errorText) metadata['errorText'] = errorText;
 
   const fingerprint = typeof record['fingerprint'] === 'string' ? record['fingerprint'] : null;
 
@@ -308,7 +323,13 @@ export function createLogger(config: AppConfig, prisma?: PrismaClient): AppLogge
       redact: { paths: redactPaths, censor: '[REDACTED]' },
       base: { service: 'telegram-ai-support', env: config.nodeEnv },
       serializers: {
-        err: pino.stdSerializers.err,
+        err(err: unknown) {
+          if (!(err instanceof Error)) return safeJsonValue(err);
+          const serialized = pino.stdSerializers.err(err);
+          const { type, message, stack } = serialized;
+          const code: unknown = serialized['code'];
+          return safeJsonValue({ type, message, stack, code });
+        },
         customerText: (value: unknown): string =>
           config.log.personalData || config.log.level === 'trace'
             ? String(value)
@@ -316,7 +337,9 @@ export function createLogger(config: AppConfig, prisma?: PrismaClient): AppLogge
       },
       formatters: {
         log(obj) {
-          return safeJsonValue(obj) as Record<string, unknown>;
+          const record = safeJsonValue(obj) as Record<string, unknown>;
+          if (obj['err'] instanceof Error) record['err'] = obj['err'];
+          return record;
         },
       },
     },

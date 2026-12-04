@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 import pino from 'pino';
 import { VALID_CATEGORIES, levelSeverity, dbLevelSeverity, fixHints, isInsideSystemLogger, safeJsonValue, sanitize, } from './types.js';
 import { SystemLogBuffer } from './system-log-buffer.js';
+import { redactTraceText } from './trace-safety.js';
 const redactPaths = [
     'req.headers.authorization',
     'req.headers.x-telegram-bot-api-secret-token',
@@ -37,7 +38,7 @@ export function recordToSystemLogEntry(record) {
         : typeof record['message'] === 'string'
             ? record['message']
             : 'system event';
-    if (/systemlog/i.test(rawQuery) || /systemlog/i.test(rawMsg))
+    if (/\bSystemLog\b/i.test(rawQuery))
         return null;
     if (/^(begin|commit|rollback|savepoint|release\s+savepoint|set\s+autocommit|set\s+names)\b/i.test(rawQuery)) {
         return null;
@@ -56,11 +57,22 @@ export function recordToSystemLogEntry(record) {
         level = 'ERROR';
     else
         level = 'FATAL';
+    const err = record['err'];
+    const originalError = typeof err?.message === 'string'
+        ? err.message
+        : typeof record['message'] === 'string'
+            ? record['message']
+            : rawMsg;
+    const errorText = levelNum >= 50 && originalError.trim() ? redactTraceText(originalError, 5000) : null;
     let message;
     let messageFa;
     const req = record['req'];
     const res = record['res'];
-    if (rawQuery) {
+    if (errorText) {
+        message = errorText;
+        messageFa = typeof record['messageFa'] === 'string' ? record['messageFa'] : errorText;
+    }
+    else if (rawQuery) {
         const rt = typeof record['durationMs'] === 'number' ? ` (${String(record['durationMs'])}ms)` : '';
         message = `db query${rt}: ${sanitize(rawQuery, 450)}`;
         messageFa = `پرس‌وجوی پایگاه داده${rt}`;
@@ -88,7 +100,7 @@ export function recordToSystemLogEntry(record) {
         category = 'DATABASE';
     }
     else {
-        const lower = message.toLowerCase();
+        const lower = rawMsg.toLowerCase();
         if (req || res || typeof record['reqId'] === 'string' || lower.includes('request completed')) {
             category = 'HTTP';
         }
@@ -158,8 +170,8 @@ export function recordToSystemLogEntry(record) {
             : null;
     const errorCode = typeof record['errorCode'] === 'string'
         ? record['errorCode']
-        : typeof record['err']?.code === 'string'
-            ? record['err'].code
+        : typeof err?.code === 'string'
+            ? err.code
             : null;
     if (errorCode && fixHints[errorCode]) {
         messageFa = fixHints[errorCode].fa;
@@ -193,6 +205,8 @@ export function recordToSystemLogEntry(record) {
             metadata[k] = safeJsonValue(v);
         }
     }
+    if (errorText)
+        metadata['errorText'] = errorText;
     const fingerprint = typeof record['fingerprint'] === 'string' ? record['fingerprint'] : null;
     return {
         level,
@@ -258,14 +272,24 @@ export function createLogger(config, prisma) {
         redact: { paths: redactPaths, censor: '[REDACTED]' },
         base: { service: 'telegram-ai-support', env: config.nodeEnv },
         serializers: {
-            err: pino.stdSerializers.err,
+            err(err) {
+                if (!(err instanceof Error))
+                    return safeJsonValue(err);
+                const serialized = pino.stdSerializers.err(err);
+                const { type, message, stack } = serialized;
+                const code = serialized['code'];
+                return safeJsonValue({ type, message, stack, code });
+            },
             customerText: (value) => config.log.personalData || config.log.level === 'trace'
                 ? String(value)
                 : '[REDACTED_MESSAGE]',
         },
         formatters: {
             log(obj) {
-                return safeJsonValue(obj);
+                const record = safeJsonValue(obj);
+                if (obj['err'] instanceof Error)
+                    record['err'] = obj['err'];
+                return record;
             },
         },
     }, pino.multistream(streams));

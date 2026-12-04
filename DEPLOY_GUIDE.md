@@ -5,10 +5,10 @@ git reset --hard origin/main
 npm install --no-save --no-audit --no-fund prisma@6.19.3
 TOKIO_WORKER_THREADS=1 RAYON_NUM_THREADS=1 node ./node_modules/prisma/build/index.js generate
 
-
-
 npx prisma generate
+
 # ۲. اعمال مایگریشن‌های دیتابیس (ساخت جداول ExactAnswer و فیلدهای جدید در MySQL)
+
 npx prisma migrate deploy
 
 ## 🚀 1. First-Time Setup & Deployment
@@ -106,7 +106,8 @@ git pull origin main
 # 2. Update dependencies (only if package.json changed)
 npm ci
 
-# 3. Apply any new database migrations
+# 3. Regenerate Prisma Client and apply the checked-in MySQL migrations
+npm run prisma:generate
 npm run prisma:migrate
 
 # 4. Rebuild server and frontend
@@ -121,10 +122,12 @@ pm2 restart telegram-ai-support
 You can run this all at once:
 
 ```bash
-git pull && npm ci && npm run prisma:migrate && npm run build && pm2 restart telegram-ai-support
+git pull && npm ci && npm run prisma:generate && npm run prisma:migrate && npm run build && pm2 restart telegram-ai-support
 ```
 
 _(If using cPanel Node.js selector instead of PM2, click the **Restart** button in cPanel after running the build)._
+
+If saving conversation continuations fails after upgrading, run `npx prisma migrate status` from the app directory. The host database needs `20261204000000_approved_continuations`, which adds the columns used by the editor and conversation worker. Run `npm run prisma:migrate` if it is pending. The system log shows the original failure under the log entry's message and stores the longer text in `errorText` under its details.
 
 ---
 

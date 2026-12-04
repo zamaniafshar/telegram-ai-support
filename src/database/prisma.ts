@@ -35,15 +35,14 @@ export function createPrismaClient(config?: AppConfig, logger?: Logger): PrismaC
     (prisma as unknown as { $on: (event: string, cb: (e: Prisma.LogEvent) => void) => void }).$on(
       'error',
       (e: Prisma.LogEvent) => {
-        const isSystemLog = isInsideSystemLogger() || /systemlog/i.test(e.message);
+        const isSystemLog = isInsideSystemLogger() || /\bprisma\.systemLog\./i.test(e.message);
         logger.error(
           {
             category: 'DATABASE',
             target: e.target,
-            message: e.message,
             _fromSystemLogger: isSystemLog,
           },
-          'database error',
+          e.message,
         );
       },
     );

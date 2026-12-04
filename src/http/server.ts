@@ -91,6 +91,55 @@ export async function buildServer(config: AppConfig, services: Services, logger:
     done();
   });
 
+  app.setErrorHandler(async (error, request, reply) => {
+    const statusCode =
+      typeof error === 'object' &&
+      error !== null &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number'
+        ? error.statusCode
+        : 500;
+    if (statusCode >= 500) {
+      request.log.error(
+        {
+          err: error,
+          method: request.method,
+          url: request.url,
+          category: 'HTTP',
+          messageFa: 'درخواست با خطای سرور مواجه شد',
+          statusCode,
+        },
+        'request failed',
+      );
+    } else {
+      request.log.warn({ err: error, statusCode }, 'request client error');
+    }
+    const errorCode =
+      statusCode >= 500
+        ? 'INTERNAL_ERROR'
+        : error instanceof AppError
+          ? error.code === 'UNAUTHORIZED'
+            ? 'ACCESS_DENIED'
+            : error.code
+          : 'INVALID_REQUEST';
+    const message =
+      statusCode >= 500
+        ? 'خطایی در سامانه رخ داد. دوباره تلاش کنید.'
+        : statusCode === 401 || statusCode === 403
+          ? 'دسترسی شما مجاز نیست یا نشست شما پایان یافته است.'
+          : statusCode === 404
+            ? 'این مورد در دسترس نیست یا اجازه مشاهده آن را ندارید.'
+            : statusCode === 429
+              ? 'تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.'
+              : statusCode === 409
+                ? 'وضعیت این مورد تغییر کرده است. صفحه را تازه کنید.'
+                : 'اطلاعات ارسال‌شده معتبر نیست.';
+    return reply.code(statusCode).send({
+      error: { code: errorCode, message },
+      requestId: request.id,
+    });
+  });
+
   app.get('/health/live', () => ({ status: 'ok' }));
   app.get('/health/ready', async (_request, reply) => {
     const report = await services.health.readiness();
@@ -175,60 +224,5 @@ export async function buildServer(config: AppConfig, services: Services, logger:
   );
 
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ error: 'not_found' }));
-  app.setErrorHandler(async (error, request, reply) => {
-    const sc =
-      typeof error === 'object' &&
-      error !== null &&
-      'statusCode' in error &&
-      typeof (error as { statusCode: unknown }).statusCode === 'number'
-        ? (error as { statusCode: number }).statusCode
-        : 500;
-    if (sc >= 500) {
-      request.log.error(
-        {
-          err: error,
-          category: 'HTTP',
-          messageFa: 'درخواست با خطای سرور مواجه شد',
-          errorCode: 'INTERNAL_ERROR',
-          statusCode: sc,
-        },
-        `request failed ${request.method} ${request.url}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } else {
-      request.log.warn({ err: error, statusCode: sc }, 'request client error');
-    }
-    const genericStatus =
-      typeof error === 'object' &&
-      error !== null &&
-      'statusCode' in error &&
-      typeof error.statusCode === 'number'
-        ? error.statusCode
-        : 500;
-    const statusCode = error instanceof AppError ? error.statusCode : genericStatus;
-    const errorCode =
-      statusCode >= 500
-        ? 'INTERNAL_ERROR'
-        : error instanceof AppError
-          ? error.code === 'UNAUTHORIZED'
-            ? 'ACCESS_DENIED'
-            : error.code
-          : 'INVALID_REQUEST';
-    const message =
-      statusCode >= 500
-        ? 'خطایی در سامانه رخ داد. دوباره تلاش کنید.'
-        : statusCode === 401 || statusCode === 403
-          ? 'دسترسی شما مجاز نیست یا نشست شما پایان یافته است.'
-          : statusCode === 404
-            ? 'این مورد در دسترس نیست یا اجازه مشاهده آن را ندارید.'
-            : statusCode === 429
-              ? 'تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.'
-              : statusCode === 409
-                ? 'وضعیت این مورد تغییر کرده است. صفحه را تازه کنید.'
-                : 'اطلاعات ارسال‌شده معتبر نیست.';
-    return reply.code(statusCode).send({
-      error: { code: errorCode, message },
-      requestId: request.id,
-    });
-  });
   return app;
 }
