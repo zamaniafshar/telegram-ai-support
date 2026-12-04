@@ -8,10 +8,10 @@ import type {
   RetrievalResult,
 } from '../domain/types.js';
 import { AppError } from '../utils/errors.js';
-import { enforceGrounding, stripRedundantGreeting } from './grounding.js';
+import { enforceGrounding } from './grounding.js';
 import type { AiProviderFailureReporter } from './nanogpt-credit.js';
 
-export const PROMPT_VERSION = 'grounded-v12-split-and-formatting';
+export const PROMPT_VERSION = 'grounded-v13-chat-greetings';
 
 export interface EmbeddingProvider {
   embed(texts: string[]): Promise<number[][]>;
@@ -133,7 +133,7 @@ export class OpenAiAdapter implements EmbeddingProvider, GroundedAnswerer {
       '- If the attribute is known, answer only from the matching branch. Never mix prices, payment details, deadlines, or conditions from another branch.',
       '',
       'CUSTOMER-FACING ANSWER',
-      '- Write in the language of CUSTOMER_TEXT. For Persian, use fluent, natural Persian suitable for a human support conversation.',
+      '- Write in the language of CURRENT_MESSAGE_BATCH. For Persian, use fluent, natural Persian suitable for a human support conversation.',
       '- Sound like a capable, warm support admin writing in a real one-to-one chat, not like an article, announcement, sales brochure, or formal letter.',
       '- In Persian, use contemporary conversational Iranian Persian with respectful «شما». Ordinary chat forms such as «می‌شه»، «می‌تونید»، «ممنونم» and «رو» are welcome when they fit. Do not force literary or bureaucratic wording.',
       '- Adapt formality lightly to the customer and the moment, while staying respectful. Do not copy insults, aggression, flirtation, repeated punctuation, spelling mistakes, or overfamiliar terms such as «داداش».',
@@ -175,7 +175,7 @@ export class OpenAiAdapter implements EmbeddingProvider, GroundedAnswerer {
       '',
       'STYLE & BOUNDARIES',
       '- Avoid canned support language and formal filler such as «با کمال میل»، «لازم به ذکر است»، «شایان ذکر است»، «در راستای»، «به‌طور کلی»، «همان‌طور که اشاره شد»، «امیدوارم مفید بوده باشد» and «در صورت داشتن هرگونه سؤال» unless that exact wording is necessary.',
-      '- Never begin replies with repetitive greetings, thanks, empathy, or the customer’s name. Do not prepend «سلام» or «وقت بخیر» to answers when the conversation is already in progress.',
+      '- When the current batch includes a greeting, greet back once, even if the customer said hello twice before receiving a reply. For a bare Persian سلام a short reply like «سلام، بفرمایید.» is enough. Skip welcome scripts and generic offers of assistance. If a question follows the greeting, answer it in the same reply. On follow-ups without a greeting, go straight to the point.',
       '- If the customer is upset or rude, acknowledge the concrete problem when useful and move to the answer or next step. Never argue, scold, shame, or respond defensively.',
       '- Natural does not mean sloppy: do not insert fake typos, random slang, personal anecdotes, or claims of personal experience.',
       '- Do not add unsupported details just to make the answer feel complete.',
@@ -243,7 +243,7 @@ export class OpenAiAdapter implements EmbeddingProvider, GroundedAnswerer {
           { role: 'user', content: userPayload },
         ],
         text: {
-          verbosity: 'high',
+          verbosity: 'medium',
           format: {
             type: 'json_schema',
             name: 'grounded_answer_decision',
@@ -269,10 +269,6 @@ export class OpenAiAdapter implements EmbeddingProvider, GroundedAnswerer {
     const parsedJson = JSON.parse(response.output_text) as unknown;
     const retrievedIds = new Set(input.retrieved.map((result) => result.chunkId));
     const decision = enforceGrounding(parsedJson, retrievedIds);
-
-    if (input.context.length > 0 && decision.answer) {
-      decision.answer = stripRedundantGreeting(decision.answer);
-    }
 
     this.logger?.trace(
       {

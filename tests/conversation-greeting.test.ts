@@ -63,6 +63,6 @@ describe('stripRedundantGreeting', () => {
 
 describe('prompt version and greeting configuration', () => {
   it('has prompt version updated to reflect no repeated greetings and split formatting', () => {
-    expect(PROMPT_VERSION).toBe('grounded-v12-split-and-formatting');
+    expect(PROMPT_VERSION).toBe('grounded-v13-chat-greetings');
   });
 });
