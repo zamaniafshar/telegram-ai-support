@@ -90,13 +90,13 @@ const finglishGreetingPattern = new RegExp(
 export function safeGreeting(text: string): string | null {
   const normalized = normalizePolicyText(text);
   if (persianGreetingPattern.test(normalized) || finglishGreetingPattern.test(normalized)) {
-    return 'سلام! چطور می‌توانم کمکتان کنم؟';
+    return normalized.includes('وقت') ? 'سلام، وقت شما هم بخیر.' : 'سلام، بفرمایید.';
   }
   if (englishGreetingPattern.test(normalized)) {
     return 'Hello! How can I help you?';
   }
   if (/^👋+$/u.test(text.trim())) {
-    return 'سلام! چطور می‌توانم کمکتان کنم؟';
+    return 'سلام، بفرمایید.';
   }
   return null;
 }
