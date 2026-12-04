@@ -62,17 +62,17 @@ async function stop() {
   await db.$disconnect();
 }
 
-async function manage(method: 'POST' | 'PUT' | 'PATCH', suffix: string, payload: object) {
+async function manage(method: 'GET' | 'POST' | 'PUT' | 'PATCH', suffix: string, payload?: object) {
   return api.inject({
     method,
     url: `/api/v1/businesses/${business}/exact-answers${suffix}`,
     headers: { ...sessionHeaders, 'idempotency-key': randomUUID() },
-    payload,
+    ...(payload ? { payload } : {}),
   });
 }
 
-async function createAnswer(content: string, questions: string[] = []) {
-  const response = await manage('POST', '', { name: content.slice(0, 100), content, questions });
+async function createAnswer(content: string, questions: string[] = [], messages = [content]) {
+  const response = await manage('POST', '', { name: content.slice(0, 100), messages, questions });
   expect(response.statusCode, response.body).toBe(200);
   return response.json<{ data: { id: string } }>().data.id;
 }
@@ -186,6 +186,7 @@ beforeAll(async () => {
   vi.spyOn(OpenAiQueryRewriterModel.prototype, 'rewrite').mockImplementation(
     async (input) => input.text,
   );
+  vi.spyOn(TelegramBotApiClient.prototype, 'readBusinessMessage').mockResolvedValue(undefined);
   vi.spyOn(TelegramBotApiClient.prototype, 'sendChatAction').mockResolvedValue(undefined);
   vi.spyOn(TelegramBotApiClient.prototype, 'sendMessage').mockImplementation(async (id, text) => {
     if (text === failOnceOnText) {
@@ -356,7 +357,7 @@ it('saves optional fallbacks with the answer and routes the same reply to ordina
   const literalRecovery = '  دوباره بفرمایید.\n\n***\n<b>متن ساده</b>  ';
   const created = await manage('POST', '', {
     name: 'فیلم کلاس',
-    content: question,
+    messages: [question],
     questions: [trigger],
     continuations: { options, recovery: literalRecovery },
   });
@@ -428,7 +429,7 @@ it.each([{ clarification: '' }, { recovery: ' \t' }, {}])(
     const options = [{ meaning: 'مشتری مایل به دیدن فیلم است', targetId: onlineId }];
     const created = await manage('POST', '', {
       name: 'فیلم کلاس',
-      content: 'مایلید فیلم کلاس را ببینید؟',
+      messages: ['مایلید فیلم کلاس را ببینید؟'],
       questions: [],
       continuations: { options, ...fallbacks },
     });
@@ -572,10 +573,10 @@ it('resumes a partly delivered answer after restart before interpreting another 
   const opening = 'جزئیات سفارش را می‌خواهید؟';
   const firstBubble = 'الف '.repeat(1024);
   const secondBubble = 'پیگیری کنیم؟';
-  const followup = firstBubble + secondBubble;
+  const followup = firstBubble + '\n\n' + secondBubble;
   const finish = 'درخواست پیگیری ثبت شد.';
   const finishId = await createAnswer(finish);
-  const followupId = await createAnswer(followup);
+  const followupId = await createAnswer(followup, [], [firstBubble, secondBubble]);
   const rootId = await createAnswer(opening, ['جزئیات سفارش']);
   await configure(rootId, ['درخواست جزئیات'], [followupId], clarify, recover);
   await configure(followupId, ['مشتری پیگیری می‌خواهد'], [finishId], clarify, recover);
@@ -583,6 +584,9 @@ it('resumes a partly delivered answer after restart before interpreting another 
   providerResult = match(0);
   failOnceOnText = secondBubble;
   const input = await turn(113, 'آره', firstBubble);
+  const ack = vi.mocked(TelegramBotApiClient.prototype.readBusinessMessage);
+  const ackArgs = ['connection', 113n, BigInt(input.business_message.message_id)] as const;
+  expect(ack).not.toHaveBeenCalledWith(...ackArgs);
   const calls = decisions.length;
   await webhook(input);
   await stop();
@@ -591,9 +595,43 @@ it('resumes a partly delivered answer after restart before interpreting another 
   const offset = sent.length;
   await services.conversations.runBatch('restarted-worker');
   expect(sent.slice(offset)).toEqual([{ chat: 113, text: secondBubble }]);
+  expect(ack).toHaveBeenCalledWith(...ackArgs);
   expect(decisions).toHaveLength(calls);
   await services.conversations.runBatch('restarted-worker');
   expect(sent.slice(offset + 1)).toEqual([{ chat: 113, text: finish }]);
   expect(decisions.at(-1)?.question).toBe(followup);
   await ordinaryAddress(113);
+});
+
+it('saves ordered bubbles through the API and acknowledges each input after the final send', async () => {
+  const trigger = 'چطور هر دو پیام را ببینم؟';
+  const messages = ['  first *** literal *** stars\n\n\nmore  ', 'second'];
+  const id = await createAnswer('ordered', [trigger + '\nجزئیات'], messages);
+  expect(
+    (await manage('GET', `/${id}`)).json<{ data: { messages: string[] } }>().data.messages,
+  ).toEqual(messages);
+  for (const invalid of [[], ['ok', '  '], [42], ['x'.repeat(4097)]]) {
+    expect((await manage('PATCH', `/${id}`, { messages: invalid })).statusCode).toBe(400);
+  }
+  const input = incoming(124, trigger);
+  const second = incoming(124, 'جزئیات');
+  await webhook(input);
+  await webhook(second);
+  const offset = sent.length;
+  const ack = vi.mocked(TelegramBotApiClient.prototype.readBusinessMessage);
+  const firstAckIndex = ack.mock.calls.length;
+  ack.mockImplementationOnce(async () => {
+    throw new Error('read permission denied');
+  });
+  await services.conversations.runBatch('worker');
+  expect(sent.slice(offset).map((x) => x.text)).toEqual(messages);
+  expect(ack).toHaveBeenCalledWith('connection', 124n, BigInt(input.business_message.message_id));
+  expect(ack).toHaveBeenCalledWith('connection', 124n, BigInt(second.business_message.message_id));
+  expect(ack.mock.invocationCallOrder[firstAckIndex]).toBeGreaterThan(
+    vi.mocked(TelegramBotApiClient.prototype.sendMessage).mock.invocationCallOrder.at(-1) ??
+      Infinity,
+  );
+  await webhook(input);
+  await services.conversations.runBatch('worker');
+  expect(sent.slice(offset)).toHaveLength(2);
 });

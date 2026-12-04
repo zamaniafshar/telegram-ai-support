@@ -29,9 +29,14 @@ export declare const continuationDeliverySchema: z.ZodObject<{
         }, z.core.$strict>>;
         question: z.ZodString;
     }, z.core.$strict>>;
+    messages: z.ZodOptional<z.ZodArray<z.ZodString>>;
     verbatim: z.ZodBoolean;
     isCopyPaste: z.ZodBoolean;
 }, z.core.$strict>;
+export declare function storedMessages(answer: {
+    messages?: unknown;
+    content: string;
+}): string[];
 export declare function pendingQuestionFor(answer: {
     content: string;
     continuations?: unknown;

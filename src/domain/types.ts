@@ -71,6 +71,7 @@ export interface QueryRewriter {
 }
 
 export interface ExactAnswerMatchResult {
+  messages?: string[];
   pendingQuestion?: PendingQuestion | null;
   exactAnswerId: string;
   exactQuestionId: string;

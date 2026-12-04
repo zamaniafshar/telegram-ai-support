@@ -7,7 +7,7 @@ import type { VectorStore } from '../retrieval/qdrant.js';
 export interface CreateExactAnswerInput {
     businessAccountId: string;
     name: string;
-    content: string;
+    messages: string[];
     questions: string[];
     adminId?: string | undefined;
     isActive?: boolean | undefined;
@@ -15,7 +15,7 @@ export interface CreateExactAnswerInput {
 }
 export interface UpdateExactAnswerInput {
     name?: string | undefined;
-    content?: string | undefined;
+    messages?: string[] | undefined;
     isActive?: boolean | undefined;
     questions?: string[] | undefined;
     adminId?: string | undefined;
@@ -44,6 +44,7 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
             qdrantPointId: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -66,6 +67,7 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
             qdrantPointId: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -87,6 +89,7 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
             questionText: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -114,6 +117,7 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
             questionText: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;

@@ -19,7 +19,9 @@ export declare class QuestionContinuation {
             recovery?: string | undefined;
         };
         reason: string;
+        messages?: never;
     } | {
+        messages: string[];
         answer: string;
         next: {
             options: {

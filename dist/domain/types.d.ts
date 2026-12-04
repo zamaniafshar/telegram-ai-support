@@ -60,6 +60,7 @@ export interface QueryRewriter {
     rewriteIfEligible(input: QueryRewriterInput): Promise<QueryRewriterResult>;
 }
 export interface ExactAnswerMatchResult {
+    messages?: string[];
     pendingQuestion?: PendingQuestion | null;
     exactAnswerId: string;
     exactQuestionId: string;

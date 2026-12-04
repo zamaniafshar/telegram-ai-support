@@ -26,7 +26,6 @@ export declare function loadConfig(source?: NodeJS.ProcessEnv): {
         readonly adminWebhookPath: string;
         readonly ownerId: bigint;
         readonly initialAdminIds: bigint[];
-        readonly markRead: boolean;
         readonly transport: "webhook" | "polling";
         readonly replyWindowHours: number;
         readonly miniAppUrl: string;

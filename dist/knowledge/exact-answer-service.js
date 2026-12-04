@@ -1,4 +1,4 @@
-import { continuationsSchema, pendingQuestionFor } from './continuations.js';
+import { continuationsSchema, storedMessages, pendingQuestionFor, } from './continuations.js';
 import { ValidationError } from '../utils/errors.js';
 import { Prisma } from '@prisma/client';
 import { deterministicUuid, newId } from '../utils/ids.js';
@@ -44,7 +44,7 @@ export class ExactAnswerService {
                 businessAccountId: input.businessAccountId,
                 isActive: true,
             },
-            select: { id: true, content: true, continuations: true },
+            select: { id: true, content: true, messages: true, continuations: true },
         });
         if (!answer) {
             this.logger?.warn({
@@ -81,6 +81,7 @@ export class ExactAnswerService {
             exactQuestionId: question.id,
             questionText: question.questionText,
             content: answer.content,
+            messages: storedMessages(answer),
             score: topCandidate.score,
         };
     }
@@ -118,7 +119,8 @@ export class ExactAnswerService {
                     id: answerId,
                     businessAccountId: input.businessAccountId,
                     name: input.name,
-                    content: input.content,
+                    content: input.messages.join('\n\n'),
+                    messages: input.messages,
                     ...(input.continuations ? { continuations: input.continuations } : {}),
                     isActive: input.isActive ?? true,
                     createdByAdminId: input.adminId ?? null,
@@ -149,7 +151,9 @@ export class ExactAnswerService {
         await this.#validateContinuationTargets(businessAccountId, input.continuations, existing.continuations);
         const changes = {
             ...(input.name !== undefined ? { name: input.name } : {}),
-            ...(input.content !== undefined ? { content: input.content } : {}),
+            ...(input.messages !== undefined
+                ? { content: input.messages.join('\n\n'), messages: input.messages }
+                : {}),
             ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
             ...(input.adminId !== undefined ? { updatedByAdminId: input.adminId } : {}),
             ...(input.continuations !== undefined

@@ -367,6 +367,7 @@ export declare class MiniAppManagementService {
                 questionText: string;
             }[];
         } & {
+            messages: Prisma.JsonValue | null;
             businessAccountId: string;
             continuations: Prisma.JsonValue | null;
             id: string;
@@ -500,6 +501,7 @@ export declare class MiniAppManagementService {
             questionText: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -513,7 +515,7 @@ export declare class MiniAppManagementService {
     }>;
     createExactAnswer(context: MiniAppSessionContext, businessAccountId: string, input: {
         name: string;
-        content: string;
+        messages: string[];
         questions: string[];
         isActive?: boolean | undefined;
         continuations?: Continuations | null | undefined;
@@ -528,6 +530,7 @@ export declare class MiniAppManagementService {
             qdrantPointId: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -541,7 +544,7 @@ export declare class MiniAppManagementService {
     }>;
     updateExactAnswer(context: MiniAppSessionContext, businessAccountId: string, id: string, input: {
         name?: string | undefined;
-        content?: string | undefined;
+        messages?: string[] | undefined;
         questions?: string[] | undefined;
         isActive?: boolean | undefined;
         continuations?: Continuations | null | undefined;
@@ -556,6 +559,7 @@ export declare class MiniAppManagementService {
             qdrantPointId: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;
@@ -581,6 +585,7 @@ export declare class MiniAppManagementService {
             qdrantPointId: string;
         }[];
     } & {
+        messages: Prisma.JsonValue | null;
         businessAccountId: string;
         continuations: Prisma.JsonValue | null;
         id: string;

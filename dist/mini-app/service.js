@@ -651,12 +651,10 @@ export class MiniAppManagementService {
             throw new ResourceUnavailableError();
         if (!input.name.trim())
             throw new ValidationError('نام پاسخ الزامی است');
-        if (!input.content.trim())
-            throw new ValidationError('متن پاسخ الزامی است');
         return this.exactAnswers.create({
             businessAccountId,
             name: input.name,
-            content: input.content,
+            messages: input.messages,
             questions: input.questions,
             adminId: context.admin.id,
             isActive: input.isActive ?? true,

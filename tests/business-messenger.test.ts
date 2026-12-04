@@ -1,7 +1,7 @@
 import { ConversationMode, SenderType } from '@prisma/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BusinessMessenger } from '../src/telegram-business/messenger.js';
-import { silentLogger, testConfig } from './helpers.js';
+import { silentLogger } from './helpers.js';
 
 function conversation(mode: ConversationMode) {
   return {
@@ -40,16 +40,30 @@ describe('business message read timing', () => {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 11, date: 1_700_000_000 }),
       readBusinessMessage: vi.fn().mockResolvedValue(undefined),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig({ TELEGRAM_MARK_READ: 'true' }),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     await messenger.sendAiAnswer('conversation-1', 'answer', 'source-1');
 
     expect(telegram.readBusinessMessage).toHaveBeenCalledWith('connection-1', 123n, 10n);
+  });
+
+  it('leaves the incoming message unread when the first send fails', async () => {
+    const prisma = {
+      conversation: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue(conversation(ConversationMode.AI)),
+      },
+      message: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn() },
+    };
+    const telegram = {
+      sendMessage: vi.fn().mockRejectedValue(new Error('send failed')),
+      readBusinessMessage: vi.fn(),
+    };
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
+    await expect(messenger.sendAiAnswer('conversation-1', 'reply', 'source-1')).rejects.toThrow(
+      'send failed',
+    );
+    expect(telegram.readBusinessMessage).not.toHaveBeenCalled();
+    expect(prisma.message.upsert).not.toHaveBeenCalled();
   });
 
   it('keeps the customer message unread when sending a handoff acknowledgement', async () => {
@@ -66,12 +80,7 @@ describe('business message read timing', () => {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 11, date: 1_700_000_000 }),
       readBusinessMessage: vi.fn().mockResolvedValue(undefined),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig({ TELEGRAM_MARK_READ: 'true' }),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     await messenger.sendHandoffAcknowledgement('conversation-1', 'handoff', 'source-1');
 
@@ -94,12 +103,7 @@ describe('business typing indicator', () => {
     const telegram = {
       sendChatAction: vi.fn().mockResolvedValue(undefined),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
     let finishOperation: ((value: string) => void) | undefined;
     const operation = vi.fn(
       () =>
@@ -141,12 +145,7 @@ describe('business typing indicator', () => {
     const telegram = {
       sendChatAction: vi.fn().mockRejectedValue(new Error('Telegram unavailable')),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     await expect(messenger.whileTyping('conversation-1', async () => 'answer')).resolves.toBe(
       'answer',
@@ -168,12 +167,7 @@ describe('business AI message formatting and splitting', () => {
     const telegram = {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 21, date: 1_700_000_000 }),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     await messenger.sendAiAnswer('conversation-1', 'سلام! <b>دوره جامع</b>', 'source-1');
 
@@ -203,12 +197,7 @@ describe('business AI message formatting and splitting', () => {
         .mockRejectedValueOnce(new Error("Telegram 400: Bad Request: can't parse entities"))
         .mockResolvedValueOnce({ message_id: 22, date: 1_700_000_000 }),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     await messenger.sendAiAnswer('conversation-1', '<b>متن تست</b>', 'source-1');
 
@@ -237,12 +226,7 @@ describe('business AI message formatting and splitting', () => {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 31, date: 1_700_000_000 }),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     const longAnswer =
       'بخش اول: توضیحات کامل درباره دوره‌های جامع بیوشیمی ویژه کنکور کارشناسی ارشد و دکتری به همراه آزمون‌های کلاسی پایان هر فصل و جزوه چاپی اختصاصی.\n\n' +
@@ -262,7 +246,7 @@ describe('business AI message formatting and splitting', () => {
     vi.useRealTimers();
   });
 
-  it('splits copy-paste answers based on *** delimiter into distinct messages', async () => {
+  it('sends saved entries in order and preserves literal stars', async () => {
     vi.useFakeTimers();
     const prisma = {
       conversation: {
@@ -277,19 +261,19 @@ describe('business AI message formatting and splitting', () => {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 41, date: 1_700_000_000 }),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
+
+    const messages = [
+      'سلام *** وقت بخیر 🌱 به کانال ما خوش آمدید.',
+      'لینک ثبت نام:\nhttps://example.com/register',
+      'در صورت نیاز پیام دهید!',
+    ];
+    const sendPromise = messenger.sendAiAnswer(
+      'conversation-1',
+      messages.join('\n'),
+      'source-cp-1',
+      { messages },
     );
-
-    const copyPasteText =
-      'سلام وقت بخیر 🌱 به کانال ما خوش آمدید.\n***\nلینک ثبت نام:\nhttps://example.com/register\n***\nدر صورت نیاز پیام دهید!';
-
-    const sendPromise = messenger.sendAiAnswer('conversation-1', copyPasteText, 'source-cp-1', {
-      isCopyPaste: true,
-    });
     await vi.runAllTimersAsync();
     await sendPromise;
 
@@ -297,7 +281,7 @@ describe('business AI message formatting and splitting', () => {
     expect(telegram.sendMessage).toHaveBeenNthCalledWith(
       1,
       123n,
-      'سلام وقت بخیر 🌱 به کانال ما خوش آمدید.',
+      'سلام *** وقت بخیر 🌱 به کانال ما خوش آمدید.',
       expect.anything(),
     );
     expect(telegram.sendMessage).toHaveBeenNthCalledWith(
@@ -328,12 +312,7 @@ describe('business AI message formatting and splitting', () => {
     const telegram = {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 51, date: 1_700_000_000 }),
     };
-    const messenger = new BusinessMessenger(
-      prisma as never,
-      telegram as never,
-      testConfig(),
-      silentLogger,
-    );
+    const messenger = new BusinessMessenger(prisma as never, telegram as never, silentLogger);
 
     const singleBlock =
       'پاراگراف اول کپی‌پیست.\n\nپاراگراف دوم کپی‌پیست.\n\nپاراگراف سوم کپی‌پیست.';

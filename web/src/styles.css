@@ -916,7 +916,7 @@ button.list-card:hover {
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 40;
   padding: 20px;
   background: rgba(12, 24, 40, 0.48);
   display: grid;

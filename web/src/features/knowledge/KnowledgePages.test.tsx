@@ -184,7 +184,7 @@ describe('DraftEditorPage at /knowledge/new', () => {
         method: 'POST',
         body: JSON.stringify({
           name: 'شماره حساب',
-          content: 'شماره کارت ما ۶۰۳۷۹۹',
+          messages: ['شماره کارت ما ۶۰۳۷۹۹'],
           questions: ['شماره کارت بدید'],
           isActive: true,
         }),
@@ -300,7 +300,7 @@ it.each([
         method: 'POST',
         body: JSON.stringify({
           name: 'سابقه',
-          content: 'قبلاً شرکت کردید؟',
+          messages: ['قبلاً شرکت کردید؟'],
           questions: [],
           isActive: true,
           continuations: {
@@ -359,6 +359,11 @@ it('edits continuation settings with the main save, keeps input after failure, a
   const edit = await screen.findByRole('button', { name: 'ویرایش پاسخ' });
   expect(screen.queryByText('ادامه گفتگو')).not.toBeInTheDocument();
   await user.click(edit);
+  await user.click(screen.getByRole('button', { name: 'افزودن پیام' }));
+  await user.type(screen.getByLabelText('پیام ۲'), '  ***\nخط دوم  ');
+  await user.click(screen.getAllByRole('button', { name: 'بالا' })[1]);
+  await user.click(screen.getByRole('button', { name: 'افزودن پیام' }));
+  await user.click(screen.getAllByRole('button', { name: 'حذف پیام' })[2]);
   const meaning = screen.getByLabelText('منظور مشتری');
   const clarification = screen.getByLabelText(/پیام برای پاسخ مبهم/);
   const recovery = screen.getByLabelText(/پیام برای پاسخ نامرتبط/);
@@ -380,6 +385,8 @@ it('edits continuation settings with the main save, keeps input after failure, a
     recovery: '',
   });
   await user.click(screen.getByRole('button', { name: 'ویرایش پاسخ' }));
+  expect(screen.getByLabelText('پیام ۱')).toHaveValue('  ***\nخط دوم  ');
+  expect(screen.getByLabelText('پیام ۲')).toHaveValue(parent.content);
   await user.click(screen.getByRole('button', { name: 'حذف مسیر' }));
   await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
   await screen.findByRole('button', { name: 'ویرایش پاسخ' });

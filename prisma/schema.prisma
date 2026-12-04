@@ -632,6 +632,7 @@ model SystemLog {
 }
 
 model ExactAnswer {
+  messages          Json?
   continuations     Json?
   id                String          @id @db.Char(36)
   businessAccountId String          @db.Char(36)

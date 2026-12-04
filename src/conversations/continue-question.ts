@@ -1,7 +1,11 @@
 import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import type { ReplyDecisionModel } from '../ai/reply-decision.js';
-import { pendingQuestionFor, type PendingQuestion } from '../knowledge/continuations.js';
+import {
+  storedMessages,
+  pendingQuestionFor,
+  type PendingQuestion,
+} from '../knowledge/continuations.js';
 
 export class QuestionContinuation {
   constructor(
@@ -30,10 +34,15 @@ export class QuestionContinuation {
       if (target) {
         const answer = await this.db.exactAnswer.findFirst({
           where: { id: target.targetId, businessAccountId, isActive: true },
-          select: { content: true, continuations: true },
+          select: { content: true, messages: true, continuations: true },
         });
         if (answer)
-          return { answer: answer.content, next: pendingQuestionFor(answer), reason: 'MATCH' };
+          return {
+            messages: storedMessages(answer),
+            answer: answer.content,
+            next: pendingQuestionFor(answer),
+            reason: 'MATCH',
+          };
       }
     }
     return {

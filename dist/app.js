@@ -37,7 +37,7 @@ export function createServices(config, logger, prisma) {
     const retrieval = new RetrievalService(database, openai, vectors, config, logger);
     const handoffs = new HandoffService(database, config, logger, notifier);
     const indexing = new IndexingService(database, openai, vectors, config, logger, notifier);
-    const messenger = new BusinessMessenger(database, businessTelegram, config, logger);
+    const messenger = new BusinessMessenger(database, businessTelegram, logger);
     const aiAvailability = new AiAvailabilityService(database, config.business.defaultTimezone);
     const exactAnswers = new ExactAnswerService(database, openai, vectors, logger);
     const queryRewriter = new ContextualQueryRewriter(config, undefined, logger);

@@ -181,7 +181,7 @@ describe('ExactAnswerService & Matcher', () => {
     const created = await service.create({
       businessAccountId: 'biz-1',
       name: 'پاسخ کنکور',
-      content: 'متن پاسخ',
+      messages: ['متن پاسخ'],
       questions: ['کنکور امسال'],
     });
 

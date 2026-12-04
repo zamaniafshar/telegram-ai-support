@@ -18,7 +18,7 @@ export declare function markdownToTelegramHtml(text: string): string;
  * Sanitizes Telegram HTML to ensure only supported tags exist and brackets/amps are safe.
  * Replaces unknown tags (<p>, <br>) with whitespace or strips them, and ensures tags are balanced.
  */
-export declare function sanitizeTelegramHtml(raw: string): string;
+export declare function sanitizeTelegramHtml(raw: string, preserveWhitespace?: boolean): string;
 /**
  * Checks if a Telegram error is due to entity parsing failure.
  */

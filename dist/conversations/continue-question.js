@@ -1,4 +1,4 @@
-import { pendingQuestionFor } from '../knowledge/continuations.js';
+import { storedMessages, pendingQuestionFor, } from '../knowledge/continuations.js';
 export class QuestionContinuation {
     db;
     model;
@@ -30,10 +30,15 @@ export class QuestionContinuation {
             if (target) {
                 const answer = await this.db.exactAnswer.findFirst({
                     where: { id: target.targetId, businessAccountId, isActive: true },
-                    select: { content: true, continuations: true },
+                    select: { content: true, messages: true, continuations: true },
                 });
                 if (answer)
-                    return { answer: answer.content, next: pendingQuestionFor(answer), reason: 'MATCH' };
+                    return {
+                        messages: storedMessages(answer),
+                        answer: answer.content,
+                        next: pendingQuestionFor(answer),
+                        reason: 'MATCH',
+                    };
             }
         }
         return {

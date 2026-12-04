@@ -8,12 +8,11 @@ import {
   type PrismaClient,
 } from '@prisma/client';
 import type { Logger } from 'pino';
-import type { AppConfig } from '../config/env.js';
 import type { TelegramApi } from './client.js';
 import type { SentTelegramMessage } from './types.js';
 import { AppError } from '../utils/errors.js';
 import { newId, telegramId, deterministicUuid } from '../utils/ids.js';
-import { calculateTypingDelayMs, splitCopyPasteAnswer, splitSupportAnswer } from './splitter.js';
+import { calculateTypingDelayMs, splitSupportAnswer } from './splitter.js';
 import {
   isTelegramEntityParseError,
   sanitizeTelegramHtml,
@@ -26,6 +25,8 @@ type DeliveryRecorded = (tx: Prisma.TransactionClient) => Promise<void>;
 
 export interface SendAiAnswerOptions {
   onDeliveryRecorded?: DeliveryRecorded | undefined;
+  messages?: string[];
+  incomingMessageIds?: string[];
   isCopyPaste?: boolean;
   verbatim?: boolean;
   nextQuestion?: PendingQuestion | null;
@@ -35,7 +36,6 @@ export class BusinessMessenger {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly telegram: TelegramApi,
-    private readonly config: AppConfig,
     private readonly logger: Logger,
   ) {}
 
@@ -51,10 +51,9 @@ export class BusinessMessenger {
     }
 
     const { conversation, connection } = await this.#validateAndGetContext(conversationId, false);
-    const parts = options?.verbatim
-      ? (text.match(/[\s\S]{1,4096}/gu) ?? [])
-      : options?.isCopyPaste || text.includes('***')
-        ? splitCopyPasteAnswer(text)
+    const parts =
+      options?.messages || options?.verbatim || options?.isCopyPaste
+        ? (options.messages ?? [text]).flatMap((message) => message.match(/[\s\S]{1,4096}/gu) ?? [])
         : splitSupportAnswer(text);
 
     this.logger.trace(
@@ -74,18 +73,11 @@ export class BusinessMessenger {
       const lastPart = index === parts.length - 1;
       // The final receipt commits the question and marks delivery complete. Earlier
       // parts have stable receipts so a retry can resume a long approved answer.
-      const receiptId =
-        options?.nextQuestion !== undefined
-          ? lastPart
-            ? sourceMessageId
-            : deterministicUuid(`reply:${sourceMessageId}:${index}`)
-          : index === 0
-            ? sourceMessageId
-            : null;
+      const receiptId = lastPart
+        ? sourceMessageId
+        : deterministicUuid(`reply:${sourceMessageId}:${index}`);
       if (
         !lastPart &&
-        receiptId &&
-        options?.nextQuestion !== undefined &&
         (await this.prisma.message.findUnique({ where: { sourceMessageId: receiptId } }))
       )
         continue;
@@ -114,6 +106,7 @@ export class BusinessMessenger {
         text: part,
         senderType: SenderType.AI,
         sourceMessageId: receiptId,
+        preserveWhitespace: Boolean(options?.messages),
         ...(options?.verbatim ? { verbatim: true } : {}),
         ...(lastPart && options?.nextQuestion !== undefined
           ? { nextQuestion: options.nextQuestion, onDeliveryRecorded: options.onDeliveryRecorded }
@@ -127,7 +120,13 @@ export class BusinessMessenger {
       });
     }
 
-    await this.#markSourceAsRead(sourceMessageId);
+    if (parts.length) {
+      for (const id of options?.incomingMessageIds ?? [sourceMessageId]) {
+        await this.#markSourceAsRead(id).catch((err: unknown) =>
+          this.logger.warn({ err, messageId: id }, 'mark-as-read failed'),
+        );
+      }
+    }
     this.logger.info(
       { conversationId, partsCount: parts.length, senderType: SenderType.AI },
       'business AI message(s) sent',
@@ -272,6 +271,7 @@ export class BusinessMessenger {
     metadata: Record<string, unknown>;
     onDeliveryRecorded?: DeliveryRecorded | undefined;
     nextQuestion?: PendingQuestion | null;
+    preserveWhitespace?: boolean;
     verbatim?: boolean;
   }): Promise<void> {
     this.logger.trace(
@@ -287,7 +287,9 @@ export class BusinessMessenger {
       'sending message part to telegram',
     );
 
-    const formattedHtml = options.verbatim ? options.text : sanitizeTelegramHtml(options.text);
+    const formattedHtml = options.verbatim
+      ? options.text
+      : sanitizeTelegramHtml(options.text, options.preserveWhitespace);
     let sent: SentTelegramMessage;
     try {
       sent = await this.telegram.sendMessage(options.telegramChatId, formattedHtml, {
@@ -379,7 +381,6 @@ export class BusinessMessenger {
   }
 
   async #markSourceAsRead(sourceMessageId: string): Promise<void> {
-    if (!this.config.telegram.markRead) return;
     const source = await this.prisma.message.findUnique({
       where: { id: sourceMessageId },
       select: {
@@ -387,31 +388,13 @@ export class BusinessMessenger {
         businessConnectionId: true,
         telegramChatId: true,
         telegramMessageId: true,
-        businessConnection: { select: { rights: true } },
       },
     });
     if (source?.senderType !== SenderType.CUSTOMER) return;
-    const rights = source.businessConnection.rights;
-    const canRead =
-      rights !== null &&
-      typeof rights === 'object' &&
-      !Array.isArray(rights) &&
-      rights['can_read_messages'] === true;
-    if (!canRead) {
-      this.logger.warn(
-        { connectionId: source.businessConnectionId },
-        'mark-as-read configured but can_read_messages is not granted',
-      );
-      return;
-    }
-    await this.telegram
-      .readBusinessMessage(
-        source.businessConnectionId,
-        source.telegramChatId,
-        source.telegramMessageId,
-      )
-      .catch((error: unknown) =>
-        this.logger.warn({ err: error, messageId: sourceMessageId }, 'mark-as-read failed'),
-      );
+    await this.telegram.readBusinessMessage(
+      source.businessConnectionId,
+      source.telegramChatId,
+      source.telegramMessageId,
+    );
   }
 }

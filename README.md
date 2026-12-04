@@ -102,7 +102,7 @@ Simple greetings use a predefined localized response by default, avoiding retrie
 3. Put its token in `TELEGRAM_BUSINESS_BOT_TOKEN`.
 4. In the normal support account’s Telegram settings, connect that bot as the account’s business bot and select the customer chats/recipients it may manage.
 5. Grant only **Reply to messages** (`can_reply`). Do not grant delete, profile, gift, star, story, or other permissions.
-6. Grant **Read messages** (`can_read_messages`) only if you deliberately set `TELEGRAM_MARK_READ=true`. The default is false. When enabled, the bot marks a customer message as read only after successfully sending an AI answer; messages handed to a human remain unread.
+6. Grant **Read messages** (`can_read_messages`) to the business bot. After delivering the entire automated answer, the worker acknowledges each customer message in the answered batch. Human handoffs stay unread.
 
 Telegram documents the current `BusinessConnection.rights` object and the rule that reply permission applies to private chats with an incoming message in the preceding 24 hours in the [official Bot API](https://core.telegram.org/bots/api) and [Business Bot rights reference](https://core.telegram.org/constructor/businessBotRights). The system accepts the legacy `can_reply` field only for backward compatibility but persists the current complete rights payload.
 
@@ -270,7 +270,7 @@ Access is checked against active MySQL records, not an in-memory list. The seed 
 - **`BOT_BUSINESS_MISSING` / business connection not allowed:** enable Business/Secretary Mode for the Business Bot in BotFather, then disconnect/reconnect it in the support account.
 - **Connection disabled:** the support account revoked, paused, or changed the connection. The latest `business_connection` update sets `enabled=false`; reconnect in Telegram. AI will remain blocked until an enabled update arrives.
 - **Missing `can_reply`:** reconnect or edit the connection and grant only Reply. The Mini App connection screen shows the persisted status.
-- **`can_read_messages` error:** keep `TELEGRAM_MARK_READ=false`, or explicitly grant Read messages. Reply permission alone is sufficient for normal operation.
+- **Read permission errors** appear as `mark-as-read failed` in worker logs. Grant Read messages in the Telegram Business connection settings. The delivered answer will not be resent.
 - **24-hour rejection:** wait for a new customer message; do not repeatedly retry. The human owner can open the normal account chat and respond manually.
 - **Webhook receives nothing:** confirm public HTTPS, exact `PUBLIC_BASE_URL`, reverse-proxy path, firewall, and `npm run telegram:set-webhooks`; inspect `/health/ready` and Bot API webhook info.
 - **Webhook `401`:** set a different exact secret for each route and rerun the webhook command after changing it.
@@ -306,3 +306,15 @@ Apply the Prisma migration and regenerate the client before deploying. Run `npm 
 Run `npm run eval:persian` separately to send the labeled synthetic examples in `tests/evaluation/persian-replies.json` to the configured provider using `OPENAI_API_KEY` and `OPENAI_BASE_URL`. This checks the actual model's interpretation and reports mismatches. Set `REPLY_DECISION_MODEL` in `.env` to choose a model supported by your provider’s `/decisions` endpoint, then restart the bot and any standalone worker. The worker and evaluator default to `openai/gpt-6-luna-decisions` and reject invalid decisions and responses reporting a different model.
 
 The live evaluation on 2026-12-04 matched 14 of 15 labels. For «حضوری نه، نمی‌رسم بیام» the configured decision policy requested clarification; the label expected online attendance. This is a small development set used while refining the decision instructions. It does not estimate accuracy on customer traffic.
+
+
+### Existing exact answers
+
+The ordered reply migration copies the original text into a JSON array and retains the original content column. Standalone answers with the explicit `===SPLIT===` token migrate in order. Continuation questions and targets previously had a literal delivery path. Those answers, mixed or empty token groups, and answers containing `***` are kept intact. Asterisks had no escape convention or stored boundary metadata. To find replies for editorial review, run:
+
+```sql
+SELECT id, name FROM ExactAnswer
+WHERE JSON_LENGTH(messages) = 1 AND (content LIKE '%***%' OR content LIKE '%===SPLIT===%');
+```
+
+Open each affected answer in the admin panel and use **افزودن پیام** for confirmed message boundaries.

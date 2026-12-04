@@ -1,18 +1,16 @@
 import { ConversationMode, MessageDirection, MessageProcessingStatus, SenderType, Prisma, } from '@prisma/client';
 import { AppError } from '../utils/errors.js';
 import { newId, telegramId, deterministicUuid } from '../utils/ids.js';
-import { calculateTypingDelayMs, splitCopyPasteAnswer, splitSupportAnswer } from './splitter.js';
+import { calculateTypingDelayMs, splitSupportAnswer } from './splitter.js';
 import { isTelegramEntityParseError, sanitizeTelegramHtml, stripHtml, } from '../utils/telegram-format.js';
 const typingRefreshMs = 4_000;
 export class BusinessMessenger {
     prisma;
     telegram;
-    config;
     logger;
-    constructor(prisma, telegram, config, logger) {
+    constructor(prisma, telegram, logger) {
         this.prisma = prisma;
         this.telegram = telegram;
-        this.config = config;
         this.logger = logger;
     }
     async sendAiAnswer(conversationId, text, sourceMessageId, options) {
@@ -21,11 +19,9 @@ export class BusinessMessenger {
             return;
         }
         const { conversation, connection } = await this.#validateAndGetContext(conversationId, false);
-        const parts = options?.verbatim
-            ? (text.match(/[\s\S]{1,4096}/gu) ?? [])
-            : options?.isCopyPaste || text.includes('***')
-                ? splitCopyPasteAnswer(text)
-                : splitSupportAnswer(text);
+        const parts = options?.messages || options?.verbatim || options?.isCopyPaste
+            ? (options.messages ?? [text]).flatMap((message) => message.match(/[\s\S]{1,4096}/gu) ?? [])
+            : splitSupportAnswer(text);
         this.logger.trace({
             category: 'TELEGRAM',
             conversationId,
@@ -40,16 +36,10 @@ export class BusinessMessenger {
             const lastPart = index === parts.length - 1;
             // The final receipt commits the question and marks delivery complete. Earlier
             // parts have stable receipts so a retry can resume a long approved answer.
-            const receiptId = options?.nextQuestion !== undefined
-                ? lastPart
-                    ? sourceMessageId
-                    : deterministicUuid(`reply:${sourceMessageId}:${index}`)
-                : index === 0
-                    ? sourceMessageId
-                    : null;
+            const receiptId = lastPart
+                ? sourceMessageId
+                : deterministicUuid(`reply:${sourceMessageId}:${index}`);
             if (!lastPart &&
-                receiptId &&
-                options?.nextQuestion !== undefined &&
                 (await this.prisma.message.findUnique({ where: { sourceMessageId: receiptId } })))
                 continue;
             if (index > 0) {
@@ -73,6 +63,7 @@ export class BusinessMessenger {
                 text: part,
                 senderType: SenderType.AI,
                 sourceMessageId: receiptId,
+                preserveWhitespace: Boolean(options?.messages),
                 ...(options?.verbatim ? { verbatim: true } : {}),
                 ...(lastPart && options?.nextQuestion !== undefined
                     ? { nextQuestion: options.nextQuestion, onDeliveryRecorded: options.onDeliveryRecorded }
@@ -85,7 +76,11 @@ export class BusinessMessenger {
                 },
             });
         }
-        await this.#markSourceAsRead(sourceMessageId);
+        if (parts.length) {
+            for (const id of options?.incomingMessageIds ?? [sourceMessageId]) {
+                await this.#markSourceAsRead(id).catch((err) => this.logger.warn({ err, messageId: id }, 'mark-as-read failed'));
+            }
+        }
         this.logger.info({ conversationId, partsCount: parts.length, senderType: SenderType.AI }, 'business AI message(s) sent');
     }
     async whileTyping(conversationId, operation) {
@@ -204,7 +199,9 @@ export class BusinessMessenger {
             totalParts: options.metadata['splitTotalParts'],
             senderType: options.senderType,
         }, 'sending message part to telegram');
-        const formattedHtml = options.verbatim ? options.text : sanitizeTelegramHtml(options.text);
+        const formattedHtml = options.verbatim
+            ? options.text
+            : sanitizeTelegramHtml(options.text, options.preserveWhitespace);
         let sent;
         try {
             sent = await this.telegram.sendMessage(options.telegramChatId, formattedHtml, {
@@ -286,8 +283,6 @@ export class BusinessMessenger {
         }, 'message part sent to telegram and persisted to database');
     }
     async #markSourceAsRead(sourceMessageId) {
-        if (!this.config.telegram.markRead)
-            return;
         const source = await this.prisma.message.findUnique({
             where: { id: sourceMessageId },
             select: {
@@ -295,23 +290,11 @@ export class BusinessMessenger {
                 businessConnectionId: true,
                 telegramChatId: true,
                 telegramMessageId: true,
-                businessConnection: { select: { rights: true } },
             },
         });
         if (source?.senderType !== SenderType.CUSTOMER)
             return;
-        const rights = source.businessConnection.rights;
-        const canRead = rights !== null &&
-            typeof rights === 'object' &&
-            !Array.isArray(rights) &&
-            rights['can_read_messages'] === true;
-        if (!canRead) {
-            this.logger.warn({ connectionId: source.businessConnectionId }, 'mark-as-read configured but can_read_messages is not granted');
-            return;
-        }
-        await this.telegram
-            .readBusinessMessage(source.businessConnectionId, source.telegramChatId, source.telegramMessageId)
-            .catch((error) => this.logger.warn({ err: error, messageId: sourceMessageId }, 'mark-as-read failed'));
+        await this.telegram.readBusinessMessage(source.businessConnectionId, source.telegramChatId, source.telegramMessageId);
     }
 }
 //# sourceMappingURL=messenger.js.map

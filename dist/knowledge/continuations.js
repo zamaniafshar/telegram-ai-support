@@ -15,9 +15,13 @@ export const pendingQuestionSchema = continuationsSchema.extend({ question: z.st
 export const continuationDeliverySchema = z.strictObject({
     answer: z.string().min(1),
     next: pendingQuestionSchema.nullable(),
+    messages: z.array(z.string()).optional(),
     verbatim: z.boolean(),
     isCopyPaste: z.boolean(),
 });
+export function storedMessages(answer) {
+    return z.array(z.string()).parse(answer.messages ?? [answer.content]);
+}
 export function pendingQuestionFor(answer) {
     return answer.continuations
         ? { question: answer.content, ...continuationsSchema.parse(answer.continuations) }

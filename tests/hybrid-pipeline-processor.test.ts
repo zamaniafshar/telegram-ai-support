@@ -91,6 +91,7 @@ function createPipelineHarness(options: SetupOptions) {
       update: vi.fn().mockResolvedValue({}),
     },
     conversationJob: {
+      update: vi.fn().mockResolvedValue({}),
       findMany: vi
         .fn()
         .mockResolvedValueOnce([{ conversationId: 'conv-1' }])
@@ -264,7 +265,7 @@ describe('Hybrid Deterministic FAQ & Contextual Rewriting Pipeline', () => {
       'conv-1',
       verbatimFaqAnswer,
       'msg-incoming-1',
-      { isCopyPaste: true },
+      expect.objectContaining({ isCopyPaste: true, messages: [verbatimFaqAnswer] }),
     );
 
     // 6. Trace log recorded DECISION: COPY_PASTE_EXACT_MATCH and exact match metadata

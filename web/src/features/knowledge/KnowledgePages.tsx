@@ -36,11 +36,69 @@ interface KnowledgeList {
 }
 interface ExactAnswerFormPayload {
   name: string;
-  content: string;
+  messages: string[];
   questions?: string[];
   isActive: boolean;
   continuations?: AnswerContinuations | null;
 }
+function ReplyMessagesEditor({
+  messages,
+  onChange,
+}: {
+  messages: string[];
+  onChange: (messages: string[]) => void;
+}) {
+  function move(index: number, offset: number) {
+    const next = [...messages];
+    const [message] = next.splice(index, 1);
+    next.splice(index + offset, 0, message);
+    onChange(next);
+  }
+  return (
+    <div className="field">
+      {messages.map((message, index) => (
+        <div key={index}>
+          <label className="field">
+            پیام {(index + 1).toLocaleString('fa-IR')}
+            <textarea
+              required
+              dir="auto"
+              placeholder={index === 0 ? 'متن پیام اول...' : 'متن پیام...'}
+              value={message}
+              onChange={(event) =>
+                onChange(messages.map((text, i) => (i === index ? event.target.value : text)))
+              }
+            />
+          </label>
+          {messages.length > 1 && (
+            <div>
+              <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>
+                بالا
+              </button>
+              <button
+                type="button"
+                disabled={index === messages.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                پایین
+              </button>
+              <button
+                type="button"
+                onClick={() => onChange(messages.filter((_, i) => i !== index))}
+              >
+                حذف پیام
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange([...messages, ''])}>
+        افزودن پیام
+      </button>
+    </div>
+  );
+}
+
 interface KnowledgeDetail {
   item: KnowledgeItem;
   chunks: { id: string; chunkIndex: number; content: string }[];
@@ -428,7 +486,7 @@ export function DraftEditorPage() {
   // Exact Answer fields state
   const [exactTitle, setExactTitle] = useState('');
   const [exactQuestions, setExactQuestions] = useState('');
-  const [exactContent, setExactContent] = useState('');
+  const [exactMessages, setExactMessages] = useState(['']);
   const [exactActive, setExactActive] = useState(true);
   const [exactContinuations, setExactContinuations] = useState(continuationDraft);
   const exactForm = useRef<HTMLFormElement>(null);
@@ -577,7 +635,7 @@ export function DraftEditorPage() {
   const handleSaveExact = () => {
     if (createExactMutation.isPending) return;
     const name = exactTitle.trim();
-    const content = exactContent.trim();
+    const messages = exactMessages;
     const questions = exactQuestions
       .split('\n')
       .map((q) => q.trim())
@@ -587,7 +645,7 @@ export function DraftEditorPage() {
       toast('عنوان پاسخ الزامی است.', 'error');
       return;
     }
-    if (!content) {
+    if (messages.some((message) => !message.trim())) {
       toast('متن دقیق پاسخ الزامی است.', 'error');
       return;
     }
@@ -595,7 +653,7 @@ export function DraftEditorPage() {
     const continuations = continuationPayload(exactContinuations);
     createExactMutation.mutate({
       name,
-      content,
+      messages,
       questions,
       isActive: exactActive,
       ...(continuations ? { continuations } : {}),
@@ -776,20 +834,7 @@ export function DraftEditorPage() {
                       این بخش را خالی بگذارید.
                     </small>
                   </label>
-                  <label className="field">
-                    متن دقیق پاسخ (کپی‌پیست)
-                    <textarea
-                      value={exactContent}
-                      required
-                      onChange={(e) => setExactContent(e.target.value)}
-                      style={{ minHeight: '180px' }}
-                      placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
-                    />
-                    <small>
-                      در مسیرهای گفتگو متن عیناً ارسال می‌شود. برای تقسیم یک پاسخ مستقل به چند پیام
-                      در تلگرام، بین پیام‌ها از جداکننده <strong>***</strong> استفاده کنید.
-                    </small>
-                  </label>
+                  <ReplyMessagesEditor messages={exactMessages} onChange={setExactMessages} />
                   <label
                     style={{
                       display: 'flex',
@@ -886,9 +931,11 @@ export function DraftEditorPage() {
                       <strong style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
                         متن خروجی Verbatim:
                       </strong>
-                      {exactContent.trim() ? (
+                      {exactMessages.some((message) => message.trim()) ? (
                         <div className="chunk pre-wrap" dir="auto" style={{ marginTop: '6px' }}>
-                          {exactContent}
+                          {exactMessages.map((message, index) => (
+                            <p key={index}>{message}</p>
+                          ))}
                         </div>
                       ) : (
                         <p className="muted" style={{ margin: '4px 0 0' }}>
@@ -918,7 +965,7 @@ export function ExactAnswerDetailPage() {
 
   const [editName, setEditName] = useState('');
   const [editQuestions, setEditQuestions] = useState('');
-  const [editContent, setEditContent] = useState('');
+  const [editMessages, setEditMessages] = useState(['']);
   const [editActive, setEditActive] = useState(true);
   const [editContinuations, setEditContinuations] = useState<ReturnType<
     typeof continuationDraft
@@ -978,7 +1025,7 @@ export function ExactAnswerDetailPage() {
   const handleSaveUpdate = () => {
     if (!item || updateMutation.isPending) return;
     const name = editName.trim();
-    const content = editContent.trim();
+    const messages = editMessages;
     const questions = editQuestions
       .split('\n')
       .map((q) => q.trim())
@@ -988,14 +1035,14 @@ export function ExactAnswerDetailPage() {
       toast('عنوان پاسخ الزامی است.', 'error');
       return;
     }
-    if (!content) {
+    if (messages.some((message) => !message.trim())) {
       toast('متن دقیق پاسخ الزامی است.', 'error');
       return;
     }
 
     updateMutation.mutate({
       name,
-      content,
+      messages,
       ...(editQuestions !== item.questions.map((q) => q.questionText).join('\n')
         ? { questions }
         : {}),
@@ -1050,20 +1097,7 @@ export function ExactAnswerDetailPage() {
                   />
                   <small>اگر این پاسخ فقط در ادامه گفتگو ارسال می‌شود، نمونه سوال لازم نیست.</small>
                 </label>
-                <label className="field">
-                  متن دقیق پاسخ (کپی‌پیست)
-                  <textarea
-                    value={editContent}
-                    required
-                    onChange={(e) => setEditContent(e.target.value)}
-                    style={{ minHeight: '180px' }}
-                    placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
-                  />
-                  <small>
-                    در مسیرهای گفتگو متن عیناً ارسال می‌شود. در پاسخ مستقل برای تفکیک پیام‌ها از
-                    جداکننده <strong>***</strong> استفاده کنید.
-                  </small>
-                </label>
+                <ReplyMessagesEditor messages={editMessages} onChange={setEditMessages} />
                 <label
                   style={{
                     display: 'flex',
@@ -1118,57 +1152,12 @@ export function ExactAnswerDetailPage() {
           ) : (
             <div className="split-grid">
               <section className="grid" style={{ display: 'grid', gap: '16px' }}>
-                <Card
-                  title={`متن دقیق پاسخ (کپی‌پیست)${
-                    !item.continuations && item.content.includes('***')
-                      ? ` (${item.content
-                          .split(/(?:\r?\n)*\s*\*{3,}\s*(?:\r?\n)*/)
-                          .map((p) => p.trim())
-                          .filter(Boolean)
-                          .length.toLocaleString('fa-IR')} پیام مجزا)`
-                      : ''
-                  }`}
-                >
-                  {!item.continuations && item.content.includes('***') ? (
-                    <div style={{ display: 'grid', gap: '10px' }}>
-                      {item.content
-                        .split(/(?:\r?\n)*\s*\*{3,}\s*(?:\r?\n)*/)
-                        .map((p) => p.trim())
-                        .filter(Boolean)
-                        .map((part, pIdx) => (
-                          <div
-                            key={pIdx}
-                            className="chunk"
-                            dir="auto"
-                            style={{
-                              borderRight: '3px solid var(--primary, #0ea5e9)',
-                              background: 'var(--surface-sunken, #0f172a)',
-                              padding: '10px 14px',
-                              borderRadius: '8px',
-                            }}
-                          >
-                            <span
-                              className="muted"
-                              style={{
-                                fontSize: '0.8rem',
-                                display: 'block',
-                                marginBottom: '4px',
-                                fontWeight: 600,
-                              }}
-                            >
-                              پیام {(pIdx + 1).toLocaleString('fa-IR')}
-                            </span>
-                            <p className="pre-wrap" style={{ margin: 0 }}>
-                              {part}
-                            </p>
-                          </div>
-                        ))}
-                    </div>
-                  ) : (
-                    <p className="pre-wrap" dir="auto">
-                      {item.content}
+                <Card title="متن دقیق پاسخ (کپی‌پیست)">
+                  {(item.messages ?? [item.content]).map((part, index) => (
+                    <p className="chunk pre-wrap" dir="auto" key={index}>
+                      {part}
                     </p>
-                  )}
+                  ))}
                 </Card>
                 <Card
                   title={`نمونه سوالات مرتبط (${item.questions.length.toLocaleString('fa-IR')} سوال)`}
@@ -1196,7 +1185,7 @@ export function ExactAnswerDetailPage() {
                     onClick={() => {
                       setEditName(item.name);
                       setEditQuestions(item.questions.map((q) => q.questionText).join('\n'));
-                      setEditContent(item.content);
+                      setEditMessages(item.messages ?? [item.content]);
                       setEditActive(item.isActive);
                       setEditContinuations(null);
                       updateMutation.reset();

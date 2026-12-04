@@ -263,7 +263,7 @@ describe('Mini App management service', () => {
       get: vi.fn().mockResolvedValue({
         id: 'exact-1',
         name: 'ارسال رایگان',
-        content: 'ارسال رایگان بالای ۵۰۰ هزار',
+        messages: ['ارسال رایگان بالای ۵۰۰ هزار'],
       }),
       update: vi.fn().mockResolvedValue({ id: 'exact-1', isActive: false }),
       delete: vi.fn().mockResolvedValue(undefined),
@@ -289,14 +289,14 @@ describe('Mini App management service', () => {
     // create
     const created = await service.createExactAnswer(context as never, 'biz-1', {
       name: 'ارسال رایگان',
-      content: 'ارسال رایگان بالای ۵۰۰ هزار',
+      messages: ['ارسال رایگان بالای ۵۰۰ هزار'],
       questions: ['هزینه ارسال چقدره؟'],
     });
     expect(created.id).toBe('exact-1');
     expect(exactAnswers.create).toHaveBeenCalledWith({
       businessAccountId: 'biz-1',
       name: 'ارسال رایگان',
-      content: 'ارسال رایگان بالای ۵۰۰ هزار',
+      messages: ['ارسال رایگان بالای ۵۰۰ هزار'],
       questions: ['هزینه ارسال چقدره؟'],
       adminId: 'admin-1',
       isActive: true,

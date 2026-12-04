@@ -800,7 +800,7 @@ export class MiniAppManagementService {
     businessAccountId: string,
     input: {
       name: string;
-      content: string;
+      messages: string[];
       questions: string[];
       isActive?: boolean | undefined;
       continuations?: Continuations | null | undefined;
@@ -810,11 +810,10 @@ export class MiniAppManagementService {
     requireBusiness(context, businessAccountId);
     if (!this.exactAnswers) throw new ResourceUnavailableError();
     if (!input.name.trim()) throw new ValidationError('نام پاسخ الزامی است');
-    if (!input.content.trim()) throw new ValidationError('متن پاسخ الزامی است');
     return this.exactAnswers.create({
       businessAccountId,
       name: input.name,
-      content: input.content,
+      messages: input.messages,
       questions: input.questions,
       adminId: context.admin.id,
       isActive: input.isActive ?? true,
@@ -828,7 +827,7 @@ export class MiniAppManagementService {
     id: string,
     input: {
       name?: string | undefined;
-      content?: string | undefined;
+      messages?: string[] | undefined;
       questions?: string[] | undefined;
       isActive?: boolean | undefined;
       continuations?: Continuations | null | undefined;

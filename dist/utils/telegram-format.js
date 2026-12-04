@@ -52,7 +52,7 @@ export function markdownToTelegramHtml(text) {
     // Markdown links: [text](https://...) -> <a href="https://...">text</a>
     result = result.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
     // Bold: **text** -> <b>text</b>
-    result = result.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    result = result.replace(/(?<!\*)\*\*(?!\*)([^*]+)\*\*(?!\*)/g, '<b>$1</b>');
     // Underline / italic: _text_ -> <i>text</i> (if not inside words)
     result = result.replace(/(^|\s)_([^_]+)_(\s|$)/g, '$1<i>$2</i>$3');
     // Backtick code: `code` -> <code>code</code>
@@ -63,7 +63,7 @@ export function markdownToTelegramHtml(text) {
  * Sanitizes Telegram HTML to ensure only supported tags exist and brackets/amps are safe.
  * Replaces unknown tags (<p>, <br>) with whitespace or strips them, and ensures tags are balanced.
  */
-export function sanitizeTelegramHtml(raw) {
+export function sanitizeTelegramHtml(raw, preserveWhitespace = false) {
     if (!raw)
         return '';
     // First convert Markdown conventions if present
@@ -138,6 +138,8 @@ export function sanitizeTelegramHtml(raw) {
             parts.push(`</${unclosed}>`);
         }
     }
+    if (preserveWhitespace)
+        return parts.join('');
     return parts
         .join('')
         .replace(/\n{3,}/g, '\n\n')

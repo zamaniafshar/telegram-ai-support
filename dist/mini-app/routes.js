@@ -278,38 +278,34 @@ function registerMiniAppRoutes(app, auth, management) {
         const { businessId, id } = entityParams.parse(request.params);
         return data(await management.exactAnswerDetails(context, businessId, id));
     });
+    const replyMessagesSchema = z
+        .array(z.string().refine((value) => value.trim().length > 0 && Array.from(value).length <= 4096))
+        .min(1);
+    const exactAnswerSchema = z.object({
+        name: z.string().trim().min(1).max(200),
+        messages: replyMessagesSchema,
+        questions: z.array(z.string().trim().min(1).max(1000)),
+        isActive: z.boolean().optional(),
+        continuations: continuationsSchema.nullable().optional(),
+    });
     app.post('/api/v1/businesses/:businessId/exact-answers', async (request) => {
         const context = await mutationContext(request, auth);
         const { businessId } = businessParams.parse(request.params);
-        const body = z
-            .object({
-            name: z.string().trim().min(1).max(200),
-            content: z.string().trim().min(1).max(100_000),
-            questions: z.array(z.string().trim().min(1).max(1000)),
-            isActive: z.boolean().optional(),
-            continuations: continuationsSchema.nullable().optional(),
-        })
-            .parse(request.body);
-        return data(await management.createExactAnswer(context, businessId, body));
+        const body = exactAnswerSchema.safeParse(request.body);
+        if (!body.success)
+            throw new ValidationError(body.error.issues[0]?.message ?? 'Invalid reply');
+        return data(await management.createExactAnswer(context, businessId, body.data));
     });
     app.patch('/api/v1/businesses/:businessId/exact-answers/:id', async (request) => {
         const context = await mutationContext(request, auth);
         const { businessId, id } = entityParams.parse(request.params);
-        const body = z
-            .object({
-            name: z.string().trim().min(1).max(200).optional(),
-            content: z.string().trim().min(1).max(100_000).optional(),
-            questions: z.array(z.string().trim().min(1).max(1000)).optional(),
-            isActive: z.boolean().optional(),
-            continuations: continuationsSchema.nullable().optional(),
-        })
-            .refine((val) => val.name !== undefined ||
-            val.content !== undefined ||
-            val.questions !== undefined ||
-            val.isActive !== undefined ||
-            val.continuations !== undefined)
-            .parse(request.body);
-        return data(await management.updateExactAnswer(context, businessId, id, body));
+        const body = exactAnswerSchema
+            .partial()
+            .refine((value) => Object.keys(value).length > 0)
+            .safeParse(request.body);
+        if (!body.success)
+            throw new ValidationError(body.error.issues[0]?.message ?? 'Invalid reply');
+        return data(await management.updateExactAnswer(context, businessId, id, body.data));
     });
     app.put('/api/v1/businesses/:businessId/exact-answers/:id/continuations', async (request) => {
         const context = await mutationContext(request, auth);

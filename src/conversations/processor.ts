@@ -492,6 +492,7 @@ export class ConversationProcessor {
       : pending
         ? (continued?.next ?? null)
         : undefined;
+    let messages = delivery?.messages ?? continued?.messages;
     let verbatim = delivery?.verbatim ?? Boolean(continued);
     let isCopyPaste = delivery?.isCopyPaste ?? verbatim;
     if (!answer) {
@@ -638,12 +639,10 @@ export class ConversationProcessor {
       }
       answer = decision.answer;
       isCopyPaste = decision.decision === 'COPY_PASTE_EXACT_MATCH';
-      if (
-        decision.pipelineResult.type === 'EXACT_COPY_PASTE' &&
-        decision.pipelineResult.match?.pendingQuestion
-      ) {
-        nextQuestion = decision.pipelineResult.match.pendingQuestion;
-        verbatim = true;
+      if (decision.pipelineResult.type === 'EXACT_COPY_PASTE') {
+        messages = decision.pipelineResult.match?.messages ?? [answer];
+        nextQuestion = decision.pipelineResult.match?.pendingQuestion ?? null;
+        verbatim = Boolean(nextQuestion);
       }
     } else if (continued) {
       await this.#updateTrace(firstJob.messageId, {
@@ -707,11 +706,21 @@ export class ConversationProcessor {
     if (nextQuestion !== undefined && !delivery) {
       await this.prisma.conversationJob.update({
         where: { id: firstJob.id, leaseOwner: workerId },
-        data: { continuationDelivery: { answer, next: nextQuestion, isCopyPaste, verbatim } },
+        data: {
+          continuationDelivery: {
+            answer,
+            next: nextQuestion,
+            isCopyPaste,
+            verbatim,
+            ...(messages ? { messages } : {}),
+          },
+        },
       });
     }
     await this.messenger.sendAiAnswer(conversationId, answer, firstJob.messageId, {
       isCopyPaste,
+      ...(messages ? { messages } : {}),
+      ...(jobs.length > 1 ? { incomingMessageIds: jobs.map((job) => job.messageId) } : {}),
       ...(verbatim ? { verbatim: true } : {}),
       ...(nextQuestion !== undefined
         ? {

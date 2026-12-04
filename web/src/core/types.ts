@@ -122,6 +122,7 @@ export interface AnswerContinuations {
 }
 
 export interface ExactAnswerItem {
+  messages?: string[];
   continuations?: AnswerContinuations | null;
   id: string;
   name: string;

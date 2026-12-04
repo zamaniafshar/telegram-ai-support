@@ -1,4 +1,9 @@
-import { continuationsSchema, pendingQuestionFor, type Continuations } from './continuations.js';
+import {
+  continuationsSchema,
+  storedMessages,
+  pendingQuestionFor,
+  type Continuations,
+} from './continuations.js';
 import { ValidationError } from '../utils/errors.js';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
@@ -10,7 +15,7 @@ import { deterministicUuid, newId } from '../utils/ids.js';
 export interface CreateExactAnswerInput {
   businessAccountId: string;
   name: string;
-  content: string;
+  messages: string[];
   questions: string[];
   adminId?: string | undefined;
   isActive?: boolean | undefined;
@@ -19,7 +24,7 @@ export interface CreateExactAnswerInput {
 
 export interface UpdateExactAnswerInput {
   name?: string | undefined;
-  content?: string | undefined;
+  messages?: string[] | undefined;
   isActive?: boolean | undefined;
   questions?: string[] | undefined;
   adminId?: string | undefined;
@@ -79,7 +84,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
         businessAccountId: input.businessAccountId,
         isActive: true,
       },
-      select: { id: true, content: true, continuations: true },
+      select: { id: true, content: true, messages: true, continuations: true },
     });
 
     if (!answer) {
@@ -130,6 +135,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
       exactQuestionId: question.id,
       questionText: question.questionText,
       content: answer.content,
+      messages: storedMessages(answer),
       score: topCandidate.score,
     };
   }
@@ -171,7 +177,8 @@ export class ExactAnswerService implements ExactAnswerMatcher {
           id: answerId,
           businessAccountId: input.businessAccountId,
           name: input.name,
-          content: input.content,
+          content: input.messages.join('\n\n'),
+          messages: input.messages,
           ...(input.continuations ? { continuations: input.continuations } : {}),
           isActive: input.isActive ?? true,
           createdByAdminId: input.adminId ?? null,
@@ -209,7 +216,9 @@ export class ExactAnswerService implements ExactAnswerMatcher {
     );
     const changes = {
       ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.content !== undefined ? { content: input.content } : {}),
+      ...(input.messages !== undefined
+        ? { content: input.messages.join('\n\n'), messages: input.messages }
+        : {}),
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       ...(input.adminId !== undefined ? { updatedByAdminId: input.adminId } : {}),
       ...(input.continuations !== undefined

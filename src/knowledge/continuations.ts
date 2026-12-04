@@ -22,9 +22,14 @@ export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
 export const continuationDeliverySchema = z.strictObject({
   answer: z.string().min(1),
   next: pendingQuestionSchema.nullable(),
+  messages: z.array(z.string()).optional(),
   verbatim: z.boolean(),
   isCopyPaste: z.boolean(),
 });
+
+export function storedMessages(answer: { messages?: unknown; content: string }): string[] {
+  return z.array(z.string()).parse(answer.messages ?? [answer.content]);
+}
 
 export function pendingQuestionFor(answer: {
   content: string;
