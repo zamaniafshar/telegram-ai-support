@@ -166,11 +166,11 @@ describe('pre-model support routing', () => {
   it('uses safe localized greetings without business facts', () => {
     expect(preModelRoute('سلام')).toEqual({
       kind: 'SAFE_GREETING',
-      answer: 'سلام، بفرمایید.',
+      answer: 'سلام وقتتون بخیر بفرمایید',
     });
     expect(preModelRoute('سلام وقت بخیر')).toEqual({
       kind: 'SAFE_GREETING',
-      answer: 'سلام، وقت شما هم بخیر.',
+      answer: 'سلام وقتتون بخیر بفرمایید',
     });
     expect(preModelRoute('سلام،  وقت بخیر!').kind).toBe('SAFE_GREETING');
     expect(preModelRoute('heloo').kind).toBe('SAFE_GREETING');
