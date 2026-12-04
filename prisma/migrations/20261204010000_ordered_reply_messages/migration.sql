@@ -1,4 +1,14 @@
-ALTER TABLE `ExactAnswer` ADD COLUMN `messages` JSON NULL;
+-- DDL commits independently on both engines. A failed backfill can therefore
+-- leave the column present when Prisma retries the migration.
+SET @reply_column_ddl = IF(
+  EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = DATABASE() AND table_name = 'ExactAnswer' AND column_name = 'messages'),
+  'DO 0',
+  'ALTER TABLE `ExactAnswer` ADD COLUMN `messages` JSON NULL'
+);
+PREPARE reply_column_statement FROM @reply_column_ddl;
+EXECUTE reply_column_statement;
+DEALLOCATE PREPARE reply_column_statement;
 
 -- Continuation targets historically delivered content literally, even if they
 -- could also be selected by a standalone question. Preserve those answers.
@@ -15,7 +25,8 @@ SET a.messages = CASE
   WHEN t.id IS NULL AND a.continuations IS NULL AND a.content LIKE '%===SPLIT===%'
     AND a.content NOT LIKE '%***%'
     AND a.content NOT REGEXP '(^|===SPLIT===)[[:space:]]*(===SPLIT===|$)'
-  THEN CAST(CONCAT('[', REPLACE(JSON_QUOTE(a.content), '===SPLIT===', '","'), ']') AS JSON)
+  THEN JSON_EXTRACT(CONCAT('[', REPLACE(JSON_QUOTE(a.content), '===SPLIT===', '","'), ']'), '$')
   ELSE JSON_ARRAY(a.content)
-END;
+END
+WHERE a.messages IS NULL;
 DROP TEMPORARY TABLE literal_reply_ids;

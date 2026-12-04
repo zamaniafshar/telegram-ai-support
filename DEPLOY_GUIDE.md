@@ -162,3 +162,17 @@ Verify your deployment is running healthy:
   In `.env`, comment out `MINI_APP_DEV_ADMIN_ID` (it is strictly forbidden in `production`).
 - **Telegram updates not arriving**:
   Re-run `npm run telegram:set-webhooks` to ensure Telegram has your exact public HTTPS domain and secret token.
+
+### Recovering the ordered reply migration on MariaDB
+
+If Prisma reports P3018 for `20261204010000_ordered_reply_messages` with syntax error 1064 near `AS JSON`, deploy the corrected migration file to the server first. The original migration can leave the `messages` column in place. The corrected migration reuses it and fills only rows where `messages` is SQL NULL.
+
+From the application directory, using the same database configuration that reported P3018, run:
+
+```bash
+npx prisma migrate resolve --rolled-back 20261204010000_ordered_reply_messages
+npx prisma migrate deploy
+npx prisma migrate status
+```
+
+The first command records the failed attempt as rolled back in Prisma's migration history. The second runs the corrected SQL. Confirm that the final command reports the schema is up to date before restarting the application.
