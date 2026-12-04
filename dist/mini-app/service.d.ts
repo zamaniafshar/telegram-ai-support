@@ -1,3 +1,4 @@
+import type { Continuations } from '../knowledge/continuations.js';
 import { AdminRole, type Prisma, type PrismaClient } from '@prisma/client';
 import type { AppConfig } from '../config/env.js';
 import type { HandoffService } from '../handoffs/service.js';
@@ -336,14 +337,14 @@ export declare class MiniAppManagementService {
             isActive: boolean;
             createdAt: Date;
             updatedAt: Date;
+            createdByAdminId: string | null;
+            updatedByAdminId: string | null;
             title: string;
             description: string;
             version: number;
             indexingStatus: import("@prisma/client").$Enums.IndexingStatus;
             indexingError: string | null;
             deletedAt: Date | null;
-            createdByAdminId: string | null;
-            updatedByAdminId: string | null;
             indexingLeaseOwner: string | null;
             indexingLeaseExpiresAt: Date | null;
         }[];
@@ -352,10 +353,10 @@ export declare class MiniAppManagementService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            title: string;
-            description: string;
             createdByAdminId: string;
             updatedByAdminId: string;
+            title: string;
+            description: string;
             knowledgeItemId: string | null;
             revision: number;
         }[];
@@ -367,14 +368,15 @@ export declare class MiniAppManagementService {
             }[];
         } & {
             businessAccountId: string;
-            name: string;
+            continuations: Prisma.JsonValue | null;
             id: string;
+            name: string;
+            content: string;
             isActive: boolean;
             createdAt: Date;
             updatedAt: Date;
             createdByAdminId: string | null;
             updatedByAdminId: string | null;
-            content: string;
         })[];
     }>;
     knowledgeDetails(context: MiniAppSessionContext, businessAccountId: string, knowledgeId: string): Promise<{
@@ -384,21 +386,21 @@ export declare class MiniAppManagementService {
             isActive: boolean;
             createdAt: Date;
             updatedAt: Date;
+            createdByAdminId: string | null;
+            updatedByAdminId: string | null;
             title: string;
             description: string;
             version: number;
             indexingStatus: import("@prisma/client").$Enums.IndexingStatus;
             indexingError: string | null;
             deletedAt: Date | null;
-            createdByAdminId: string | null;
-            updatedByAdminId: string | null;
             indexingLeaseOwner: string | null;
             indexingLeaseExpiresAt: Date | null;
         };
         chunks: {
             id: string;
-            isActive: boolean;
             content: string;
+            isActive: boolean;
             chunkIndex: number;
             knowledgeVersion: number;
         }[];
@@ -416,10 +418,10 @@ export declare class MiniAppManagementService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            title: string;
-            description: string;
             createdByAdminId: string;
             updatedByAdminId: string;
+            title: string;
+            description: string;
             knowledgeItemId: string | null;
             revision: number;
         } | null;
@@ -429,10 +431,10 @@ export declare class MiniAppManagementService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        title: string;
-        description: string;
         createdByAdminId: string;
         updatedByAdminId: string;
+        title: string;
+        description: string;
         knowledgeItemId: string | null;
         revision: number;
     }>;
@@ -445,10 +447,10 @@ export declare class MiniAppManagementService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        title: string;
-        description: string;
         createdByAdminId: string;
         updatedByAdminId: string;
+        title: string;
+        description: string;
         knowledgeItemId: string | null;
         revision: number;
     }>;
@@ -457,10 +459,10 @@ export declare class MiniAppManagementService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        title: string;
-        description: string;
         createdByAdminId: string;
         updatedByAdminId: string;
+        title: string;
+        description: string;
         knowledgeItemId: string | null;
         revision: number;
     }>;
@@ -471,14 +473,14 @@ export declare class MiniAppManagementService {
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
+        createdByAdminId: string | null;
+        updatedByAdminId: string | null;
         title: string;
         description: string;
         version: number;
         indexingStatus: import("@prisma/client").$Enums.IndexingStatus;
         indexingError: string | null;
         deletedAt: Date | null;
-        createdByAdminId: string | null;
-        updatedByAdminId: string | null;
         indexingLeaseOwner: string | null;
         indexingLeaseExpiresAt: Date | null;
     }>;
@@ -499,14 +501,15 @@ export declare class MiniAppManagementService {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }>;
     createExactAnswer(context: MiniAppSessionContext, businessAccountId: string, input: {
         name: string;
@@ -525,14 +528,15 @@ export declare class MiniAppManagementService {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }>;
     updateExactAnswer(context: MiniAppSessionContext, businessAccountId: string, id: string, input: {
         name?: string | undefined;
@@ -551,14 +555,18 @@ export declare class MiniAppManagementService {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
+    }>;
+    setContinuations(context: MiniAppSessionContext, businessAccountId: string, id: string, configuration: Continuations | null): Promise<{
+        ok: boolean;
     }>;
     setExactAnswerActive(context: MiniAppSessionContext, businessAccountId: string, id: string, isActive: boolean): Promise<{
         questions: {
@@ -572,14 +580,15 @@ export declare class MiniAppManagementService {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }>;
     deleteExactAnswer(context: MiniAppSessionContext, businessAccountId: string, id: string): Promise<{
         ok: boolean;
@@ -667,10 +676,10 @@ export declare class MiniAppManagementService {
         action?: string | undefined;
     }): Promise<{
         businessAccountId: string | null;
-        correlationId: string | null;
-        metadata: Prisma.JsonValue | null;
         id: string;
         createdAt: Date;
+        correlationId: string | null;
+        metadata: Prisma.JsonValue | null;
         actorType: import("@prisma/client").$Enums.AuditActorType;
         actorId: string | null;
         action: string;
@@ -777,14 +786,14 @@ export declare class MiniAppManagementService {
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
+        createdByAdminId: string | null;
+        updatedByAdminId: string | null;
         title: string;
         description: string;
         version: number;
         indexingStatus: import("@prisma/client").$Enums.IndexingStatus;
         indexingError: string | null;
         deletedAt: Date | null;
-        createdByAdminId: string | null;
-        updatedByAdminId: string | null;
         indexingLeaseOwner: string | null;
         indexingLeaseExpiresAt: Date | null;
     }>;

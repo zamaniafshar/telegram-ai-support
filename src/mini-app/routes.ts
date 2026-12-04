@@ -1,3 +1,4 @@
+import { continuationsSchema } from '../knowledge/continuations.js';
 import { AdminRole } from '@prisma/client';
 import type {
   FastifyBaseLogger,
@@ -357,7 +358,7 @@ function registerMiniAppRoutes(
       .object({
         name: z.string().trim().min(1).max(200),
         content: z.string().trim().min(1).max(100_000),
-        questions: z.array(z.string().trim().min(1)).min(1),
+        questions: z.array(z.string().trim().min(1).max(1000)),
         isActive: z.boolean().optional(),
       })
       .parse(request.body);
@@ -371,7 +372,7 @@ function registerMiniAppRoutes(
       .object({
         name: z.string().trim().min(1).max(200).optional(),
         content: z.string().trim().min(1).max(100_000).optional(),
-        questions: z.array(z.string().trim().min(1)).min(1).optional(),
+        questions: z.array(z.string().trim().min(1).max(1000)).optional(),
         isActive: z.boolean().optional(),
       })
       .refine(
@@ -383,6 +384,15 @@ function registerMiniAppRoutes(
       )
       .parse(request.body);
     return data(await management.updateExactAnswer(context, businessId, id, body));
+  });
+
+  app.put('/api/v1/businesses/:businessId/exact-answers/:id/continuations', async (request) => {
+    const context = await mutationContext(request, auth);
+    const { businessId, id } = entityParams.parse(request.params);
+    const body = z
+      .strictObject({ continuations: continuationsSchema.nullable() })
+      .parse(request.body);
+    return data(await management.setContinuations(context, businessId, id, body.continuations));
   });
 
   app.patch('/api/v1/businesses/:businessId/exact-answers/:id/active', async (request) => {

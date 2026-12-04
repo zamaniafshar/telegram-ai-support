@@ -292,3 +292,17 @@ Access is checked against active MySQL records, not an in-memory list. The seed 
 - production `MINI_APP_URL` when it differs from the default `${PUBLIC_BASE_URL}/mini-app`
 
 The test suite requires none of these real credentials; all external NanoGPT, Telegram, and Qdrant behavior is mocked or tested through typed ports.
+
+### Employer-defined follow-up questions
+
+In the Persian Mini App, create the approved messages under **دانش → پاسخ مستقیم FAQ**. Give an entry-point answer at least one sample support question. Leave sample questions empty for a message that customers should reach only by following a branch.
+
+Open a saved answer and choose **تنظیم ادامه گفتگو**. Add a path with **افزودن مسیر**, describe the customer's meaning in natural language, and select the active approved answer to send. Enter the exact clarification and recovery messages and choose **ذخیره مسیرها**. Configure the destination the same way for another question. Several paths can use the same destination. Remove every path and save to make the answer standalone again.
+
+Configured questions, branch responses, and fallbacks are delivered as literal Telegram text. The worker saves the question and its options with its outgoing receipt. Edits to those options apply the next time the question is sent. A destination must still be active in the same business when chosen. An ambiguous or mixed reply gets the approved clarification. An unrelated reply, invalid decision, provider failure, or unavailable destination gets the approved recovery. Both keep the question open. A new support request goes through ordinary routing, and human takeover clears the pending question.
+
+Apply the Prisma migration and regenerate the client before deploying. Run `npm test` for the full suite, or `npm run test:continuations` for the isolated employer API → Telegram webhook → worker → outbound Telegram journeys. These journeys use a temporary SQLite database generated from the Prisma schema and controlled external services. They require no production credentials.
+
+Run `npm run eval:persian` separately to send the labeled synthetic examples in `tests/evaluation/persian-replies.json` to the configured provider using `OPENAI_API_KEY` and `OPENAI_BASE_URL`. This checks the actual model's interpretation and reports mismatches. Set `REPLY_DECISION_MODEL` in `.env` to choose a model supported by your provider’s `/decisions` endpoint, then restart the bot and any standalone worker. The worker and evaluator default to `openai/gpt-6-luna-decisions` and reject invalid decisions and responses reporting a different model.
+
+The live evaluation on 2026-12-04 matched 14 of 15 labels. For «حضوری نه، نمی‌رسم بیام» the configured decision policy requested clarification; the label expected online attendance. This is a small development set used while refining the decision instructions. It does not estimate accuracy on customer traffic.

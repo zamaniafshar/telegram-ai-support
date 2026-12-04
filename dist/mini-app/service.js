@@ -653,8 +653,6 @@ export class MiniAppManagementService {
             throw new ValidationError('نام پاسخ الزامی است');
         if (!input.content.trim())
             throw new ValidationError('متن پاسخ الزامی است');
-        if (input.questions.length === 0)
-            throw new ValidationError('حداقل یک سوال الزامی است');
         return this.exactAnswers.create({
             businessAccountId,
             name: input.name,
@@ -676,6 +674,14 @@ export class MiniAppManagementService {
             ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
             adminId: context.admin.id,
         });
+    }
+    async setContinuations(context, businessAccountId, id, configuration) {
+        requireRole(context, AdminRole.ADMIN);
+        requireBusiness(context, businessAccountId);
+        if (!this.exactAnswers)
+            throw new ResourceUnavailableError();
+        await this.exactAnswers.setContinuations(id, businessAccountId, configuration, context.admin.id);
+        return { ok: true };
     }
     async setExactAnswerActive(context, businessAccountId, id, isActive) {
         requireRole(context, AdminRole.ADMIN);

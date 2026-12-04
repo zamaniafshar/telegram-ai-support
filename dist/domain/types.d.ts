@@ -1,3 +1,4 @@
+import type { PendingQuestion } from '../knowledge/continuations.js';
 export interface AnswerDecision {
     decision?: 'GROUNDED_ANSWER' | 'SOCIAL_REPLY' | 'HANDOFF';
     answerable: boolean;
@@ -59,6 +60,7 @@ export interface QueryRewriter {
     rewriteIfEligible(input: QueryRewriterInput): Promise<QueryRewriterResult>;
 }
 export interface ExactAnswerMatchResult {
+    pendingQuestion?: PendingQuestion | null;
     exactAnswerId: string;
     exactQuestionId: string;
     questionText: string;

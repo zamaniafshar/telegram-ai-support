@@ -261,6 +261,7 @@ model Customer {
 }
 
 model Conversation {
+  pendingQuestion                Json?
   id                           String            @id @db.Char(36)
   businessAccountId            String            @db.Char(36)
   customerId                   String            @db.Char(36)
@@ -318,6 +319,7 @@ model Message {
 }
 
 model ConversationJob {
+  continuationDelivery Json?
   id                String                  @id @db.Char(36)
   conversationId    String                  @db.Char(36)
   messageId         String                  @unique @db.Char(36)
@@ -630,6 +632,7 @@ model SystemLog {
 }
 
 model ExactAnswer {
+  continuations     Json?
   id                String          @id @db.Char(36)
   businessAccountId String          @db.Char(36)
   name              String          @db.VarChar(200)

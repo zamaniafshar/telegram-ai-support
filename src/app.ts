@@ -1,3 +1,5 @@
+import { ReplyDecisionModel } from './ai/reply-decision.js';
+import { QuestionContinuation } from './conversations/continue-question.js';
 import type { Logger } from 'pino';
 import type { PrismaClient } from '@prisma/client';
 import type { AppConfig } from './config/env.js';
@@ -67,6 +69,7 @@ export function createServices(config: AppConfig, logger: Logger, prisma?: Prism
     queryRewriter,
     exactAnswers,
     openai,
+    new QuestionContinuation(database, new ReplyDecisionModel(config.openai), logger),
   );
   const knowledge = new KnowledgeService(database, config);
   const authorizer = new AdminAuthorizer(database);

@@ -1,3 +1,4 @@
+import { ContinuationEditor } from './ContinuationEditor';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -570,10 +571,6 @@ export function DraftEditorPage() {
       toast('عنوان پاسخ الزامی است.', 'error');
       return;
     }
-    if (questions.length === 0) {
-      toast('حداقل یک نمونه سوال الزامی است.', 'error');
-      return;
-    }
     if (!content) {
       toast('متن دقیق پاسخ الزامی است.', 'error');
       return;
@@ -750,8 +747,8 @@ export function DraftEditorPage() {
                       placeholder={`شماره حساب برای واریز چیه؟\nشماره کارت بدید\nبه چه حسابی واریز کنم؟`}
                     />
                     <small>
-                      هر خط یک نمونه سوال است که هوش مصنوعی در صورت تشابه، پاسخ زیر را دقیقاً ارسال
-                      خواهد کرد.
+                      برای پاسخ آغازین نمونه سوال بنویسید. اگر پاسخ فقط در ادامه گفتگو کاربرد دارد،
+                      این بخش را خالی بگذارید.
                     </small>
                   </label>
                   <label className="field">
@@ -763,8 +760,8 @@ export function DraftEditorPage() {
                       placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
                     />
                     <small>
-                      این متن عیناً برای مشتری ارسال می‌شود. برای تقسیم پاسخ به چند پیام مجزا در
-                      تلگرام، بین پیام‌ها از جداکننده <strong>***</strong> استفاده کنید.
+                      در مسیرهای گفتگو متن عیناً ارسال می‌شود. برای تقسیم یک پاسخ مستقل به چند پیام
+                      در تلگرام، بین پیام‌ها از جداکننده <strong>***</strong> استفاده کنید.
                     </small>
                   </label>
                   <label
@@ -966,10 +963,6 @@ export function ExactAnswerDetailPage() {
       toast('عنوان پاسخ الزامی است.', 'error');
       return;
     }
-    if (questions.length === 0) {
-      toast('حداقل یک نمونه سوال الزامی است.', 'error');
-      return;
-    }
     if (!content) {
       toast('متن دقیق پاسخ الزامی است.', 'error');
       return;
@@ -1020,7 +1013,7 @@ export function ExactAnswerDetailPage() {
                     onChange={(e) => setEditQuestions(e.target.value)}
                     style={{ minHeight: '140px' }}
                   />
-                  <small>هر خط یک سوال است که در Qdrant بردارسازی خواهد شد.</small>
+                  <small>اگر این پاسخ فقط در ادامه گفتگو ارسال می‌شود، نمونه سوال لازم نیست.</small>
                 </label>
                 <label className="field">
                   متن دقیق پاسخ (کپی‌پیست)
@@ -1031,8 +1024,8 @@ export function ExactAnswerDetailPage() {
                     placeholder={`متن پیام اول...\n***\nمتن پیام دوم (ارسال به عنوان پیام مجزا در تلگرام)...`}
                   />
                   <small>
-                    این متن عیناً برای مشتری ارسال می‌شود. برای تفکیک پیام‌ها در تلگرام از جداکننده{' '}
-                    <strong>***</strong> استفاده کنید.
+                    در مسیرهای گفتگو متن عیناً ارسال می‌شود. در پاسخ مستقل برای تفکیک پیام‌ها از
+                    جداکننده <strong>***</strong> استفاده کنید.
                   </small>
                 </label>
                 <label
@@ -1092,7 +1085,7 @@ export function ExactAnswerDetailPage() {
               <section className="grid" style={{ display: 'grid', gap: '16px' }}>
                 <Card
                   title={`متن دقیق پاسخ (کپی‌پیست)${
-                    item.content.includes('***')
+                    !item.continuations && item.content.includes('***')
                       ? ` (${item.content
                           .split(/(?:\r?\n)*\s*\*{3,}\s*(?:\r?\n)*/)
                           .map((p) => p.trim())
@@ -1101,7 +1094,7 @@ export function ExactAnswerDetailPage() {
                       : ''
                   }`}
                 >
-                  {item.content.includes('***') ? (
+                  {!item.continuations && item.content.includes('***') ? (
                     <div style={{ display: 'grid', gap: '10px' }}>
                       {item.content
                         .split(/(?:\r?\n)*\s*\*{3,}\s*(?:\r?\n)*/)
@@ -1184,6 +1177,8 @@ export function ExactAnswerDetailPage() {
               </aside>
             </div>
           )}
+
+          <ContinuationEditor key={businessPath(id)} item={item} />
 
           {deleteOpen && (
             <Dialog

@@ -9,6 +9,11 @@ const bigIntString = z
     .string()
     .regex(/^\d+$/, 'must be an unsigned decimal Telegram ID')
     .transform((value) => BigInt(value));
+export const replyDecisionModelSchema = z
+    .string()
+    .trim()
+    .min(1)
+    .default('openai/gpt-6-luna-decisions');
 const envSchema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     HOST: z.string().min(1).default('127.0.0.1'),
@@ -42,6 +47,7 @@ const envSchema = z.object({
     OPENAI_API_KEY: z.string().min(10),
     OPENAI_BASE_URL: z.url().default('https://nano-gpt.com/api/v1'),
     OPENAI_CHAT_MODEL: z.string().min(1),
+    REPLY_DECISION_MODEL: replyDecisionModelSchema,
     OPENAI_EMBEDDING_MODEL: z.string().min(1),
     OPENAI_EMBEDDING_DIMENSIONS: nonNegativeInt(0),
     OPENAI_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
@@ -191,6 +197,7 @@ export function loadConfig(source = process.env) {
             apiKey: env.OPENAI_API_KEY,
             baseUrl: env.OPENAI_BASE_URL.replace(/\/$/, ''),
             chatModel: env.OPENAI_CHAT_MODEL,
+            replyDecisionModel: env.REPLY_DECISION_MODEL,
             embeddingModel: env.OPENAI_EMBEDDING_MODEL,
             embeddingDimensions: env.OPENAI_EMBEDDING_DIMENSIONS || undefined,
             maxRetries: env.OPENAI_MAX_RETRIES,

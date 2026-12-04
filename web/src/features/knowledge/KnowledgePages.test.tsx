@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DraftEditorPage, KnowledgePage } from './KnowledgePages';
+import { DraftEditorPage, KnowledgePage, ExactAnswerDetailPage } from './KnowledgePages';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -251,4 +251,63 @@ describe('DraftEditorPage at /knowledge/new', () => {
       replace: true,
     });
   });
+});
+
+it('lets the employer link an approved answer, supply both fallback messages and return to standalone', async () => {
+  const parent = {
+    id: 'parent',
+    name: 'سابقه',
+    content: 'قبلاً شرکت کردید؟',
+    questions: [],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    continuations: null as unknown,
+  };
+  const path = '/api/v1/businesses/business-1/exact-answers/parent';
+  mockRequest.mockImplementation((url: string, init?: RequestInit) => {
+    if (url.endsWith('/knowledge'))
+      return Promise.resolve({
+        exactAnswers: [{ id: 'next', name: 'کلاس‌های پیشرفته', isActive: true }],
+      });
+    if (url === path) return Promise.resolve({ ...parent });
+    if (url === path + '/continuations' && init?.method === 'PUT') {
+      parent.continuations = (
+        JSON.parse(typeof init.body === 'string' ? init.body : '') as { continuations: unknown }
+      ).continuations;
+      return Promise.resolve({ ok: true });
+    }
+    throw new Error('Unexpected request');
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/knowledge/exact-answers/parent']}>
+        <Routes>
+          <Route path="/knowledge/exact-answers/:id" element={<ExactAnswerDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'تنظیم ادامه گفتگو' }));
+  await user.click(await screen.findByRole('button', { name: 'افزودن مسیر' }));
+  await user.type(screen.getByLabelText('منظور مشتری'), 'سابقه شرکت در کلاس دارد');
+  await user.selectOptions(screen.getByLabelText('پیام بعدی'), 'next');
+  await user.type(screen.getByLabelText('پیام برای پاسخ مبهم یا چندمنظوره'), 'یک مورد رو مشخص کن.');
+  await user.type(
+    screen.getByLabelText('پیام برای پاسخ نامرتبط یا خطای تشخیص'),
+    'دوباره بفرمایید.',
+  );
+  await user.click(screen.getByRole('button', { name: 'ذخیره مسیرها' }));
+  expect(await screen.findByText('۱ مسیر برای پاسخ مشتری')).toBeInTheDocument();
+  expect(parent.continuations).toEqual({
+    options: [{ meaning: 'سابقه شرکت در کلاس دارد', targetId: 'next' }],
+    clarification: 'یک مورد رو مشخص کن.',
+    recovery: 'دوباره بفرمایید.',
+  });
+  await user.click(screen.getByRole('button', { name: 'تنظیم ادامه گفتگو' }));
+  await user.click(screen.getByRole('button', { name: 'حذف مسیر' }));
+  await user.click(screen.getByRole('button', { name: 'ذخیره مسیرها' }));
+  expect(await screen.findByText('گفتگو با این پیام پایان می‌یابد.')).toBeInTheDocument();
+  expect(parent.continuations).toBeNull();
 });

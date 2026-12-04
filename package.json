@@ -21,7 +21,7 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run build:web --silent && vitest run",
+    "test": "npm run build:web --silent && vitest run && npm run test:continuations",
     "test:coverage": "vitest run --coverage",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
@@ -32,7 +32,9 @@
     "qdrant:reindex": "tsx src/cli/qdrant-reindex.ts",
     "telegram:set-webhooks": "tsx src/cli/telegram-set-webhooks.ts",
     "telegram:delete-webhooks": "tsx src/cli/telegram-delete-webhooks.ts",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "eval:persian": "node --env-file-if-exists=.env --import tsx tests/evaluation/run-persian.ts",
+    "test:continuations": "node --import tsx tests/e2e/run-continuations.ts"
   },
   "dependencies": {
     "@fastify/helmet": "13.1.0",

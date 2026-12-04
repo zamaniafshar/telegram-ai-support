@@ -1,3 +1,4 @@
+import type { Continuations } from '../knowledge/continuations.js';
 import {
   AdminRole,
   HandoffStatus,
@@ -809,7 +810,6 @@ export class MiniAppManagementService {
     if (!this.exactAnswers) throw new ResourceUnavailableError();
     if (!input.name.trim()) throw new ValidationError('نام پاسخ الزامی است');
     if (!input.content.trim()) throw new ValidationError('متن پاسخ الزامی است');
-    if (input.questions.length === 0) throw new ValidationError('حداقل یک سوال الزامی است');
     return this.exactAnswers.create({
       businessAccountId,
       name: input.name,
@@ -841,6 +841,24 @@ export class MiniAppManagementService {
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       adminId: context.admin.id,
     });
+  }
+
+  async setContinuations(
+    context: MiniAppSessionContext,
+    businessAccountId: string,
+    id: string,
+    configuration: Continuations | null,
+  ) {
+    requireRole(context, AdminRole.ADMIN);
+    requireBusiness(context, businessAccountId);
+    if (!this.exactAnswers) throw new ResourceUnavailableError();
+    await this.exactAnswers.setContinuations(
+      id,
+      businessAccountId,
+      configuration,
+      context.admin.id,
+    );
+    return { ok: true };
   }
 
   async setExactAnswerActive(

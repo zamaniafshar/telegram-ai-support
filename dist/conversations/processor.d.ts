@@ -1,3 +1,4 @@
+import type { QuestionContinuation } from './continue-question.js';
 import { type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import type { AppConfig } from '../config/env.js';
@@ -22,7 +23,8 @@ export declare class ConversationProcessor {
     private readonly rewriter?;
     private readonly exactMatcher?;
     private readonly embeddings?;
+    private readonly continuations?;
     private lastRetentionRunAt;
-    constructor(prisma: PrismaClient, retrieval: RetrievalService, answerer: GroundedAnswerer, handoffs: HandoffService, messenger: BusinessMessenger, notifier: AdminNotifier, availability: AiAvailabilityService, config: AppConfig, logger: Logger, rewriter?: QueryRewriter | undefined, exactMatcher?: ExactAnswerMatcher | undefined, embeddings?: EmbeddingProvider | undefined);
+    constructor(prisma: PrismaClient, retrieval: RetrievalService, answerer: GroundedAnswerer, handoffs: HandoffService, messenger: BusinessMessenger, notifier: AdminNotifier, availability: AiAvailabilityService, config: AppConfig, logger: Logger, rewriter?: QueryRewriter | undefined, exactMatcher?: ExactAnswerMatcher | undefined, embeddings?: EmbeddingProvider | undefined, continuations?: QuestionContinuation | undefined);
     runBatch(workerId: string): Promise<number>;
 }

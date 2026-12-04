@@ -225,6 +225,9 @@ export class BusinessUpdateIngestor {
                         : {}),
                 },
                 update: {
+                    ...(classification.senderType === SenderType.HUMAN
+                        ? { pendingQuestion: Prisma.DbNull }
+                        : {}),
                     telegramChatId: telegramId(telegramMessage.chat.id),
                     ...(incomingCustomer
                         ? {

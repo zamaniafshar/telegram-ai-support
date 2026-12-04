@@ -1,3 +1,5 @@
+import { ReplyDecisionModel } from './ai/reply-decision.js';
+import { QuestionContinuation } from './conversations/continue-question.js';
 import { createPrismaClient } from './database/prisma.js';
 import { OpenAiAdapter } from './ai/openai.js';
 import { QdrantVectorStore } from './retrieval/qdrant.js';
@@ -39,7 +41,7 @@ export function createServices(config, logger, prisma) {
     const aiAvailability = new AiAvailabilityService(database, config.business.defaultTimezone);
     const exactAnswers = new ExactAnswerService(database, openai, vectors, logger);
     const queryRewriter = new ContextualQueryRewriter(config, undefined, logger);
-    const conversations = new ConversationProcessor(database, retrieval, openai, handoffs, messenger, notifier, aiAvailability, config, logger, queryRewriter, exactAnswers, openai);
+    const conversations = new ConversationProcessor(database, retrieval, openai, handoffs, messenger, notifier, aiAvailability, config, logger, queryRewriter, exactAnswers, openai, new QuestionContinuation(database, new ReplyDecisionModel(config.openai), logger));
     const knowledge = new KnowledgeService(database, config);
     const authorizer = new AdminAuthorizer(database);
     const health = new HealthService(database, vectors, businessTelegram, adminTelegram, config);

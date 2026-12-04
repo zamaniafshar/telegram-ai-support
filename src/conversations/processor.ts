@@ -1,8 +1,14 @@
 import {
+  continuationDeliverySchema,
+  pendingQuestionSchema,
+  type PendingQuestion,
+} from '../knowledge/continuations.js';
+import type { QuestionContinuation } from './continue-question.js';
+import {
   ConversationMode,
   MessageProcessingStatus,
   SenderType,
-  type Prisma,
+  Prisma,
   type ConversationJob,
   type Message,
   type PrismaClient,
@@ -58,6 +64,7 @@ export class ConversationProcessor {
     private readonly rewriter?: QueryRewriter,
     private readonly exactMatcher?: ExactAnswerMatcher,
     private readonly embeddings?: EmbeddingProvider,
+    private readonly continuations?: QuestionContinuation,
   ) {}
 
   async runBatch(workerId: string): Promise<number> {
@@ -189,7 +196,7 @@ export class ConversationProcessor {
     const now = new Date();
     const traceStartedAt = Date.now();
     const batchId = newId();
-    const jobs = await this.prisma.conversationJob.findMany({
+    const candidates = await this.prisma.conversationJob.findMany({
       where: {
         conversationId,
         status: { in: [...runnable] },
@@ -198,8 +205,13 @@ export class ConversationProcessor {
         message: { senderType: SenderType.CUSTOMER, deletedAt: null, text: { not: null } },
       },
       include: { message: true },
-      orderBy: { message: { sentAt: 'asc' } },
+      orderBy: [{ message: { sentAt: 'asc' } }, { message: { telegramMessageId: 'asc' } }],
     });
+    // Finish a previously chosen delivery before interpreting newly queued replies.
+    const retry = candidates.find((job) => job.continuationDelivery);
+    const jobs = retry
+      ? candidates.filter((job) => job.processingBatchId === retry.processingBatchId)
+      : candidates;
     const firstJob = jobs[0];
     if (!firstJob) {
       const orphanJobs = await this.prisma.conversationJob.findMany({
@@ -445,8 +457,34 @@ export class ConversationProcessor {
       return true;
     }
 
-    let answer: string | null = route.kind === 'SAFE_GREETING' ? route.answer : null;
-    let isCopyPaste = false;
+    const delivery = firstJob.continuationDelivery
+      ? continuationDeliverySchema.parse(firstJob.continuationDelivery)
+      : null;
+    const pending = conversation.pendingQuestion
+      ? pendingQuestionSchema.parse(conversation.pendingQuestion)
+      : null;
+    const continuations = this.continuations;
+    const continued =
+      pending && !delivery
+        ? continuations
+          ? await this.messenger.whileTyping(conversationId, () =>
+              continuations.resolve(pending, customerText, conversation.businessAccountId),
+            )
+          : { answer: pending.recovery, next: pending, reason: 'DECISION_UNAVAILABLE' }
+        : null;
+    // A new topic starts with the customer's actual request, without rewriting it against the old question.
+    const supportContext = pending ? [] : context;
+    let answer =
+      delivery?.answer ??
+      continued?.answer ??
+      (route.kind === 'SAFE_GREETING' ? route.answer : null);
+    let nextQuestion: PendingQuestion | null | undefined = delivery
+      ? delivery.next
+      : pending
+        ? (continued?.next ?? null)
+        : undefined;
+    let verbatim = delivery?.verbatim ?? Boolean(continued);
+    let isCopyPaste = delivery?.isCopyPaste ?? verbatim;
     if (!answer) {
       this.logger.trace(
         {
@@ -465,7 +503,7 @@ export class ConversationProcessor {
         if (this.rewriter) {
           const rewriteResult = await this.rewriter.rewriteIfEligible({
             text: customerText,
-            context,
+            context: supportContext,
           });
           if (rewriteResult.wasRewritten) {
             searchQuery = rewriteResult.text;
@@ -542,7 +580,7 @@ export class ConversationProcessor {
           customerText: searchQuery,
           currentMessageBatch,
           retrieved: retrieval.validated,
-          context,
+          context: supportContext,
         });
         await this.#recordDecision(firstJob, result, retrieval.validated);
 
@@ -591,7 +629,22 @@ export class ConversationProcessor {
       }
       answer = decision.answer;
       isCopyPaste = decision.decision === 'COPY_PASTE_EXACT_MATCH';
-    } else {
+      if (
+        decision.pipelineResult.type === 'EXACT_COPY_PASTE' &&
+        decision.pipelineResult.match?.pendingQuestion
+      ) {
+        nextQuestion = decision.pipelineResult.match.pendingQuestion;
+        verbatim = true;
+      }
+    } else if (continued) {
+      await this.#updateTrace(firstJob.messageId, {
+        decision: 'CONFIGURED_CONTINUATION',
+        reason: continued.reason,
+        model: this.config.openai.replyDecisionModel,
+        answerable: true,
+        answer,
+      });
+    } else if (!delivery) {
       await this.#updateTrace(firstJob.messageId, {
         decision: route.kind,
         answerable: true,
@@ -642,10 +695,25 @@ export class ConversationProcessor {
       },
       'dispatching AI answer to messenger',
     );
+    if (nextQuestion !== undefined && !delivery) {
+      await this.prisma.conversationJob.update({
+        where: { id: firstJob.id, leaseOwner: workerId },
+        data: { continuationDelivery: { answer, next: nextQuestion, isCopyPaste, verbatim } },
+      });
+    }
     await this.messenger.sendAiAnswer(conversationId, answer, firstJob.messageId, {
       isCopyPaste,
+      ...(verbatim ? { verbatim: true } : {}),
+      ...(nextQuestion !== undefined
+        ? {
+            nextQuestion,
+            onDeliveryRecorded: (tx: Prisma.TransactionClient) =>
+              this.#finishBatch(jobs, MessageProcessingStatus.PROCESSED, batchId, null, tx),
+          }
+        : {}),
     });
-    await this.#finishBatch(jobs, MessageProcessingStatus.PROCESSED, batchId, null);
+    if (nextQuestion === undefined)
+      await this.#finishBatch(jobs, MessageProcessingStatus.PROCESSED, batchId, null);
     await this.#audit(
       conversation.businessAccountId,
       conversationId,
@@ -895,7 +963,7 @@ export class ConversationProcessor {
           lastErrorCode: null,
           leaseOwner: null,
           leaseExpiresAt: null,
-          processingBatchId: null,
+          ...(firstJob.continuationDelivery ? {} : { processingBatchId: null }),
         },
       }),
       this.prisma.message.updateMany({
@@ -903,7 +971,7 @@ export class ConversationProcessor {
         data: {
           processingStatus: MessageProcessingStatus.WAITING_FOR_AI_AVAILABILITY,
           processingErrorCode: null,
-          processingBatchId: null,
+          ...(firstJob.continuationDelivery ? {} : { processingBatchId: null }),
         },
       }),
     ]);
@@ -919,24 +987,29 @@ export class ConversationProcessor {
     status: MessageProcessingStatus,
     batchId: string,
     reason: string | null,
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.conversationJob.updateMany({
+    const client = tx ?? this.prisma;
+    const updates = [
+      client.conversationJob.updateMany({
         where: { id: { in: jobs.map((job) => job.id) } },
         data: {
           status,
           waitingReason: null,
+          continuationDelivery: Prisma.DbNull,
           lastErrorCode: reason,
           leaseOwner: null,
           leaseExpiresAt: null,
           processingBatchId: batchId,
         },
       }),
-      this.prisma.message.updateMany({
+      client.message.updateMany({
         where: { id: { in: jobs.map((job) => job.messageId) } },
         data: { processingStatus: status, processingErrorCode: reason, processingBatchId: batchId },
       }),
-    ]);
+    ];
+    if (tx) await Promise.all(updates);
+    else await this.prisma.$transaction(updates);
   }
 
   async #returnToReady(ids: string[], reason: string): Promise<void> {

@@ -1,4 +1,5 @@
-import type { PrismaClient } from '@prisma/client';
+import { type Continuations } from './continuations.js';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import type { EmbeddingProvider } from '../ai/openai.js';
 import type { ExactAnswerMatcher, ExactAnswerMatchResult } from '../domain/types.js';
@@ -41,14 +42,15 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }>;
     update(id: string, businessAccountId: string, input: UpdateExactAnswerInput): Promise<{
         questions: {
@@ -62,15 +64,17 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }>;
+    setContinuations(id: string, businessAccountId: string, configuration: Continuations | null, adminId: string): Promise<void>;
     delete(id: string, businessAccountId: string): Promise<void>;
     reindex(businessAccountId?: string): Promise<number>;
     list(businessAccountId: string, query?: string): Promise<({
@@ -81,14 +85,15 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     })[]>;
     get(id: string, businessAccountId: string): Promise<({
         createdByAdmin: {
@@ -107,13 +112,14 @@ export declare class ExactAnswerService implements ExactAnswerMatcher {
         }[];
     } & {
         businessAccountId: string;
-        name: string;
+        continuations: Prisma.JsonValue | null;
         id: string;
+        name: string;
+        content: string;
         isActive: boolean;
         createdAt: Date;
         updatedAt: Date;
         createdByAdminId: string | null;
         updatedByAdminId: string | null;
-        content: string;
     }) | null>;
 }

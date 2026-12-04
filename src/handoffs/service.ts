@@ -66,6 +66,7 @@ export class HandoffService {
           },
           data: {
             mode: ConversationMode.HUMAN,
+            pendingQuestion: Prisma.DbNull,
             humanModeStartedAt: now,
             humanModeExpiresAt: expiresAt,
           },

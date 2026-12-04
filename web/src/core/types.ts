@@ -115,7 +115,14 @@ export interface ExactQuestionItem {
   createdAt?: string;
 }
 
+export interface AnswerContinuations {
+  options: { meaning: string; targetId: string }[];
+  clarification: string;
+  recovery: string;
+}
+
 export interface ExactAnswerItem {
+  continuations?: AnswerContinuations | null;
   id: string;
   name: string;
   content: string;

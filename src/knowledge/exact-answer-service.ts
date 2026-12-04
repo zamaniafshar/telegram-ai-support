@@ -1,4 +1,6 @@
-import type { PrismaClient } from '@prisma/client';
+import { pendingQuestionFor, type Continuations } from './continuations.js';
+import { ValidationError } from '../utils/errors.js';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import type { EmbeddingProvider } from '../ai/openai.js';
 import type { ExactAnswerMatcher, ExactAnswerMatchResult } from '../domain/types.js';
@@ -75,7 +77,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
         businessAccountId: input.businessAccountId,
         isActive: true,
       },
-      select: { id: true, content: true },
+      select: { id: true, content: true, continuations: true },
     });
 
     if (!answer) {
@@ -121,6 +123,7 @@ export class ExactAnswerService implements ExactAnswerMatcher {
     );
 
     return {
+      pendingQuestion: pendingQuestionFor(answer),
       exactAnswerId: answer.id,
       exactQuestionId: question.id,
       questionText: question.questionText,
@@ -296,6 +299,26 @@ export class ExactAnswerService implements ExactAnswerMatcher {
     }
 
     return updated;
+  }
+
+  async setContinuations(
+    id: string,
+    businessAccountId: string,
+    configuration: Continuations | null,
+    adminId: string,
+  ) {
+    if (configuration) {
+      const targetIds = [...new Set(configuration.options.map((option) => option.targetId))];
+      const activeTargets = await this.prisma.exactAnswer.count({
+        where: { id: { in: targetIds }, businessAccountId, isActive: true },
+      });
+      if (activeTargets !== targetIds.length)
+        throw new ValidationError('پاسخ مقصد باید از پاسخ‌های فعال همین کسب‌وکار باشد.');
+    }
+    await this.prisma.exactAnswer.update({
+      where: { id, businessAccountId },
+      data: { continuations: configuration ?? Prisma.DbNull, updatedByAdminId: adminId },
+    });
   }
 
   async delete(id: string, businessAccountId: string): Promise<void> {

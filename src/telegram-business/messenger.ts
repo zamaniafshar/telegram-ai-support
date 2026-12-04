@@ -1,9 +1,10 @@
+import type { PendingQuestion } from '../knowledge/continuations.js';
 import {
   ConversationMode,
   MessageDirection,
   MessageProcessingStatus,
   SenderType,
-  type Prisma,
+  Prisma,
   type PrismaClient,
 } from '@prisma/client';
 import type { Logger } from 'pino';
@@ -11,7 +12,7 @@ import type { AppConfig } from '../config/env.js';
 import type { TelegramApi } from './client.js';
 import type { SentTelegramMessage } from './types.js';
 import { AppError } from '../utils/errors.js';
-import { newId, telegramId } from '../utils/ids.js';
+import { newId, telegramId, deterministicUuid } from '../utils/ids.js';
 import { calculateTypingDelayMs, splitCopyPasteAnswer, splitSupportAnswer } from './splitter.js';
 import {
   isTelegramEntityParseError,
@@ -21,8 +22,13 @@ import {
 
 const typingRefreshMs = 4_000;
 
+type DeliveryRecorded = (tx: Prisma.TransactionClient) => Promise<void>;
+
 export interface SendAiAnswerOptions {
+  onDeliveryRecorded?: DeliveryRecorded | undefined;
   isCopyPaste?: boolean;
+  verbatim?: boolean;
+  nextQuestion?: PendingQuestion | null;
 }
 
 export class BusinessMessenger {
@@ -45,8 +51,9 @@ export class BusinessMessenger {
     }
 
     const { conversation, connection } = await this.#validateAndGetContext(conversationId, false);
-    const parts =
-      options?.isCopyPaste || text.includes('***')
+    const parts = options?.verbatim
+      ? (text.match(/[\s\S]{1,4096}/gu) ?? [])
+      : options?.isCopyPaste || text.includes('***')
         ? splitCopyPasteAnswer(text)
         : splitSupportAnswer(text);
 
@@ -64,6 +71,24 @@ export class BusinessMessenger {
     for (let index = 0; index < parts.length; index += 1) {
       const part = parts[index];
       if (!part) continue;
+      const lastPart = index === parts.length - 1;
+      // The final receipt commits the question and marks delivery complete. Earlier
+      // parts have stable receipts so a retry can resume a long approved answer.
+      const receiptId =
+        options?.nextQuestion !== undefined
+          ? lastPart
+            ? sourceMessageId
+            : deterministicUuid(`reply:${sourceMessageId}:${index}`)
+          : index === 0
+            ? sourceMessageId
+            : null;
+      if (
+        !lastPart &&
+        receiptId &&
+        options?.nextQuestion !== undefined &&
+        (await this.prisma.message.findUnique({ where: { sourceMessageId: receiptId } }))
+      )
+        continue;
       if (index > 0) {
         // Trigger typing indicator and natural delay between consecutive messages
         await this.telegram
@@ -81,13 +106,18 @@ export class BusinessMessenger {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
 
+      if (index > 0) await this.#validateAndGetContext(conversationId, false);
       await this.#sendPart({
         conversationId,
         telegramChatId: conversation.telegramChatId,
         connectionId: connection.id,
         text: part,
         senderType: SenderType.AI,
-        sourceMessageId: index === 0 ? sourceMessageId : null,
+        sourceMessageId: receiptId,
+        ...(options?.verbatim ? { verbatim: true } : {}),
+        ...(lastPart && options?.nextQuestion !== undefined
+          ? { nextQuestion: options.nextQuestion, onDeliveryRecorded: options.onDeliveryRecorded }
+          : {}),
         metadata: {
           persistedFromSendResponse: true,
           splitPartIndex: index,
@@ -240,6 +270,9 @@ export class BusinessMessenger {
     senderType: SenderType;
     sourceMessageId: string | null;
     metadata: Record<string, unknown>;
+    onDeliveryRecorded?: DeliveryRecorded | undefined;
+    nextQuestion?: PendingQuestion | null;
+    verbatim?: boolean;
   }): Promise<void> {
     this.logger.trace(
       {
@@ -254,12 +287,12 @@ export class BusinessMessenger {
       'sending message part to telegram',
     );
 
-    const formattedHtml = sanitizeTelegramHtml(options.text);
+    const formattedHtml = options.verbatim ? options.text : sanitizeTelegramHtml(options.text);
     let sent: SentTelegramMessage;
     try {
       sent = await this.telegram.sendMessage(options.telegramChatId, formattedHtml, {
         businessConnectionId: options.connectionId,
-        parseMode: 'HTML',
+        ...(options.verbatim ? {} : { parseMode: 'HTML' as const }),
       });
     } catch (error) {
       const code = error instanceof AppError ? error.code : 'TELEGRAM_SEND_FAILED';
@@ -277,7 +310,7 @@ export class BusinessMessenger {
         },
         `sendMessage failed: ${code} ${error instanceof Error ? error.message : String(error)}`,
       );
-      if (isTelegramEntityParseError(error)) {
+      if (!options.verbatim && isTelegramEntityParseError(error)) {
         this.logger.warn(
           { conversationId: options.conversationId, err: error },
           'Telegram HTML parsing failed, falling back to plain text',
@@ -291,7 +324,7 @@ export class BusinessMessenger {
       }
     }
 
-    await this.prisma.message.upsert({
+    const receipt = {
       where: {
         businessConnectionId_telegramChatId_telegramMessageId: {
           businessConnectionId: options.connectionId,
@@ -318,7 +351,21 @@ export class BusinessMessenger {
         text: options.text,
         sourceMessageId: options.sourceMessageId,
       },
-    });
+    } satisfies Prisma.MessageUpsertArgs;
+
+    const nextQuestion = options.nextQuestion;
+    if (nextQuestion !== undefined) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.message.upsert(receipt);
+        await tx.conversation.updateMany({
+          where: { id: options.conversationId, mode: ConversationMode.AI },
+          data: { pendingQuestion: nextQuestion ?? Prisma.DbNull },
+        });
+        await options.onDeliveryRecorded?.(tx);
+      });
+    } else {
+      await this.prisma.message.upsert(receipt);
+    }
 
     this.logger.trace(
       {

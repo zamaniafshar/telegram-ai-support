@@ -1,3 +1,5 @@
+import { z } from 'zod';
+export declare const replyDecisionModelSchema: z.ZodDefault<z.ZodString>;
 export type AppConfig = ReturnType<typeof loadConfig>;
 export declare function loadConfig(source?: NodeJS.ProcessEnv): {
     readonly nodeEnv: "development" | "test" | "production";
@@ -36,6 +38,7 @@ export declare function loadConfig(source?: NodeJS.ProcessEnv): {
         readonly apiKey: string;
         readonly baseUrl: string;
         readonly chatModel: string;
+        readonly replyDecisionModel: string;
         readonly embeddingModel: string;
         readonly embeddingDimensions: number | undefined;
         readonly maxRetries: number;

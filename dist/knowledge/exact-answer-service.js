@@ -1,3 +1,6 @@
+import { pendingQuestionFor } from './continuations.js';
+import { ValidationError } from '../utils/errors.js';
+import { Prisma } from '@prisma/client';
 import { deterministicUuid, newId } from '../utils/ids.js';
 export class ExactAnswerService {
     prisma;
@@ -41,7 +44,7 @@ export class ExactAnswerService {
                 businessAccountId: input.businessAccountId,
                 isActive: true,
             },
-            select: { id: true, content: true },
+            select: { id: true, content: true, continuations: true },
         });
         if (!answer) {
             this.logger?.warn({
@@ -73,6 +76,7 @@ export class ExactAnswerService {
             latencyMs: Date.now() - started,
         }, 'exact answer matched with high confidence');
         return {
+            pendingQuestion: pendingQuestionFor(answer),
             exactAnswerId: answer.id,
             exactQuestionId: question.id,
             questionText: question.questionText,
@@ -229,6 +233,20 @@ export class ExactAnswerService {
             await this.vectors.upsertExactQuestions(points);
         }
         return updated;
+    }
+    async setContinuations(id, businessAccountId, configuration, adminId) {
+        if (configuration) {
+            const targetIds = [...new Set(configuration.options.map((option) => option.targetId))];
+            const activeTargets = await this.prisma.exactAnswer.count({
+                where: { id: { in: targetIds }, businessAccountId, isActive: true },
+            });
+            if (activeTargets !== targetIds.length)
+                throw new ValidationError('پاسخ مقصد باید از پاسخ‌های فعال همین کسب‌وکار باشد.');
+        }
+        await this.prisma.exactAnswer.update({
+            where: { id, businessAccountId },
+            data: { continuations: configuration ?? Prisma.DbNull, updatedByAdminId: adminId },
+        });
     }
     async delete(id, businessAccountId) {
         const existing = await this.prisma.exactAnswer.findFirstOrThrow({
